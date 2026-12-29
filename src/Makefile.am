@@ -1,5 +1,5 @@
-SOURCE_FILES = colony.cpp galaxy.cpp gamestate.cpp gfx.cpp gui.cpp \
-	guimisc.cpp info.cpp lbx.cpp main.cpp mainmenu.cpp officer.cpp \
+SOURCE_FILES = colony.cpp economy.cpp galaxy.cpp gamestate.cpp gfx.cpp \
+	gui.cpp guimisc.cpp info.cpp lbx.cpp main.cpp mainmenu.cpp officer.cpp \
 	screen.cpp sdl_events.cpp sdl_screen.cpp sdl_utils.cpp ships.cpp \
 	stream.cpp system.cpp tech.cpp utils.cpp
 HEADER_FILES = colony.h galaxy.h gamestate.h gfx.h gui.h guimisc.h info.h \

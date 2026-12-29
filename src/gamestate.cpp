@@ -1789,6 +1789,21 @@ void Player::finishResearch(void) {
 	researchProgress = 0;
 }
 
+unsigned Player::bestDrive(void) const {
+	static const uint8_t drives[] = {TECH_INTERPHASED_DRIVE,
+		TECH_ANTIMATTER_DRIVE, TECH_HYPER_DRIVE, TECH_ION_DRIVE,
+		TECH_FUSION_DRIVE, TECH_NUCLEAR_DRIVE};
+	unsigned i;
+
+	for (i = 0; i < 6; i++) {
+		if (knowsTechnology(drives[i])) {
+			return 6 - i;
+		}
+	}
+
+	return 1;
+}
+
 unsigned Player::shipRange(void) const {
 	if (knowsTechnology(TECH_THORIUM_FUEL_CELLS)) {
 		return UNLIMITED_RANGE;
@@ -2480,6 +2495,15 @@ int GameState::isPathClear(unsigned from_star, unsigned to_star) const {
 		to_star);
 }
 
+unsigned GameState::shipWarpSpeed(const Ship *sptr) const {
+	if (sptr->warpSpeed) {
+		return sptr->warpSpeed;
+	}
+
+	return sptr->design.drive + 1 + (sptr->owner < _playerCount &&
+		_players[sptr->owner].traits[TRAIT_TRANS_DIMENSIONAL] ? 2 : 0);
+}
+
 void GameState::sendFleet(Fleet *flt, unsigned star_id) {
 	size_t i;
 	Star *origin = flt->getOrbitedStar(), *dest;
@@ -2500,7 +2524,12 @@ void GameState::sendFleet(Fleet *flt, unsigned star_id) {
 
 	// Fleet speed is limited by the slowest ship
 	for (i = 0; i < flt->shipCount(); i++) {
-		const Ship *s = flt->getShip(i);
+		Ship *s = flt->getShip(i);
+
+		// New ships have no speed yet
+		if (!s->warpSpeed) {
+			s->warpSpeed = shipWarpSpeed(s);
+		}
 
 		speed = i ? MIN(speed, s->warpSpeed) : s->warpSpeed;
 	}
@@ -2526,6 +2555,8 @@ void GameState::sendFleet(Fleet *flt, unsigned star_id) {
 
 void GameState::moveShips(void) {
 	unsigned i, star_id;
+	int dx, dy;
+	double speed;
 	Ship *s;
 	Star *dest;
 
@@ -2547,10 +2578,14 @@ void GameState::moveShips(void) {
 		dest = _starSystems + star_id;
 
 		if (s->eta > 1) {
-			// All ships in a fleet have the same ETA so that
-			// ships with different speed stay together
-			s->x += (dest->x - s->x) / (int)s->eta;
-			s->y += (dest->y - s->y) / (int)s->eta;
+			// ETA was calculated for the slowest ship in fleet
+			dx = dest->x - s->x;
+			dy = dest->y - s->y;
+			speed = MIN(PARSEC_SIZE * shipWarpSpeed(s),
+				hypot(dx, dy) / (s->eta - 1));
+			speed /= MAX(1.0, hypot(dx, dy));
+			s->x += lround(dx * speed);
+			s->y += lround(dy * speed);
 			s->eta--;
 			s->status = ShipState::InTransit;
 			s->star = star_id + 500 * ShipState::InTransit;
@@ -2609,8 +2644,9 @@ unsigned GameState::nextTurn(void) {
 	unsigned i, ret = 0;
 	Player *pptr;
 
-	// FIXME: Implement colony production, population growth, combat,
-	// diplomacy, random events and AI orders
+	// All changes are based on values calculated at the end of the
+	// previous turn, just like in the original game
+	// FIXME: Implement combat, diplomacy, random events and AI orders
 	for (i = 0; i < _starSystemCount; i++) {
 		_starSystems[i].justVisited = 0;
 	}
@@ -2635,6 +2671,7 @@ unsigned GameState::nextTurn(void) {
 		}
 	}
 
+	processColonies();
 	moveShips();
 	rebuildFleets();
 	_gameConfig.stardate++;

@@ -158,6 +158,8 @@ public:
 	void setStar(unsigned star);
 	void highlightOrbit(int orbit);
 
+	int selectedPlanet(void) const;
+
 	void setPlanetHighlightCallback(const GuiCallback &callback);
 	void setPlanetSelectCallback(const GuiCallback &callback);
 
@@ -167,13 +169,27 @@ public:
 	void redraw(int x, int y, unsigned curtick);
 };
 
+class GalaxyView;
+
 class StarSystemWindow : public GuiWindow {
 private:
+	GalaxyView *_galaxy;
+	GameState *_game;
+	StarSystemWidget *_system;
 	const char *_name;
+	unsigned _activePlayer, _star;
+	int _planet, _ship;
+
+protected:
+	// Find idle colony or outpost ship which can settle the planet
+	int findSettlers(int planet) const;
 
 public:
-	StarSystemWindow(GuiView *parent, GameState *game,
+	StarSystemWindow(GalaxyView *parent, GameState *game,
 		unsigned activePlayer, unsigned star);
+
+	void clickPlanet(int x, int y, int arg);
+	void confirmColony(int x, int y, int arg);
 
 	void redraw(unsigned curtick);
 };
@@ -232,6 +248,9 @@ public:
 	// Gamestate must be dynamically allocated and GalaxyView takes
 	// ownership of the instance
 	GalaxyView(GameState *game);
+
+	// Drop all fleet pointers after fleet changes
+	void resetFleets(void);
 	~GalaxyView(void);
 
 	void open(void);

@@ -27,6 +27,7 @@
 #include "officer.h"
 #include "tech.h"
 #include "info.h"
+#include "colony.h"
 #include "galaxy.h"
 
 #define STARSEL_FRAMECOUNT 6
@@ -1371,6 +1372,21 @@ void StarSystemWidget::handleMouseMove(int x, int y, unsigned buttons) {
 	}
 }
 
+void StarSystemWidget::setPlanetHighlightCallback(
+	const GuiCallback &callback) {
+
+	_onPlanetHighlight = callback;
+}
+
+void StarSystemWidget::setPlanetSelectCallback(const GuiCallback &callback) {
+	_onPlanetSelect = callback;
+}
+
+int StarSystemWidget::selectedPlanet(void) const {
+	return _curOrbit < 0 ? -1 :
+		_game->getOrbitingPlanetID(_star, _curOrbit);
+}
+
 void StarSystemWidget::handleMouseUp(int x, int y, unsigned button) {
 	int idx;
 
@@ -1381,9 +1397,11 @@ void StarSystemWidget::handleMouseUp(int x, int y, unsigned button) {
 	}
 }
 
-StarSystemWindow::StarSystemWindow(GuiView *parent, GameState *game,
+StarSystemWindow::StarSystemWindow(GalaxyView *parent, GameState *game,
 	unsigned activePlayer, unsigned star) :
-	GuiWindow(parent, WINDOW_MODAL), _name(NULL) {
+	GuiWindow(parent, WINDOW_MODAL), _galaxy(parent), _game(game),
+	_system(NULL), _name(NULL), _activePlayer(activePlayer), _star(star),
+	_planet(-1), _ship(-1) {
 
 	Widget *w;
 
@@ -1396,11 +1414,91 @@ StarSystemWindow::StarSystemWindow(GuiView *parent, GameState *game,
 	_x = GALAXY_MAP_X + (GALAXY_MAP_WIDTH - (int)_width) / 2;
 	_y = GALAXY_MAP_Y + (GALAXY_MAP_HEIGHT - (int)_height) / 2;
 
-	addWidget(new StarSystemWidget(4, 22, 329, 189, game, activePlayer,
-		star));
+	_system = new StarSystemWidget(4, 22, 329, 189, game, activePlayer,
+		star);
+	addWidget(_system);
+	_system->setPlanetSelectCallback(GuiMethod(*this,
+		&StarSystemWindow::clickPlanet));
 	w = createWidget(0, 212, _width, 20);
 	w->setMouseUpCallback(MBUTTON_LEFT,
 		GuiMethod<GuiWindow>(*this, &StarSystemWindow::close));
+}
+
+int StarSystemWindow::findSettlers(int planet) const {
+	unsigned i;
+	const Ship *sptr;
+	int habitable, ret = -1;
+
+	if (planet < 0 || _game->_planets[planet].colony >= 0) {
+		return -1;
+	}
+
+	habitable = _game->_planets[planet].type == PlanetType::HABITABLE;
+
+	for (i = 0; i < _game->_shipCount; i++) {
+		sptr = _game->_ships + i;
+
+		if (sptr->owner != _activePlayer ||
+			sptr->status != ShipState::InOrbit ||
+			sptr->getStarID() != _star) {
+			continue;
+		}
+
+		if (habitable && sptr->design.type == ShipType::COLONY_SHIP) {
+			return i;
+		} else if (sptr->design.type == ShipType::OUTPOST_SHIP) {
+			ret = i;
+		}
+	}
+
+	return ret;
+}
+
+void StarSystemWindow::clickPlanet(int x, int y, int arg) {
+	int colony;
+	StringBuffer buf;
+	ConfirmationWindow *w;
+
+	_planet = _system->selectedPlanet();
+
+	if (_planet < 0) {
+		return;
+	}
+
+	colony = _game->_planets[_planet].colony;
+
+	if (colony >= 0) {
+		if (_game->_colonies[colony].owner == _activePlayer &&
+			!_game->_colonies[colony].is_outpost) {
+			gui_stack->push(new BuildQueueView(_game, colony));
+		}
+
+		return;
+	}
+
+	_ship = findSettlers(_planet);
+
+	if (_ship < 0) {
+		return;
+	}
+
+	if (_game->_ships[_ship].design.type == ShipType::COLONY_SHIP) {
+		buf.printf("Establish a colony here? Maximum population: %u",
+			_game->planetMaxPop(_planet, _activePlayer));
+	} else {
+		buf.printf("Establish an outpost here?");
+	}
+
+	w = new ConfirmationWindow(_parent, buf.c_str());
+	w->setYesCallback(GuiMethod(*this, &StarSystemWindow::confirmColony));
+}
+
+void StarSystemWindow::confirmColony(int x, int y, int arg) {
+	_galaxy->resetFleets();
+	_game->colonizePlanet(_ship, _planet);
+	_game->setActivePlayer(_activePlayer);
+	_system->setStar(_star);
+	_ship = -1;
 }
 
 void StarSystemWindow::redraw(unsigned curtick) {
@@ -1905,6 +2003,11 @@ void GalaxyView::clickGalaxyMap(int x, int y, int arg) {
 	}
 }
 
+void GalaxyView::resetFleets(void) {
+	_curFleet = NULL;
+	_orderFleet = NULL;
+}
+
 void GalaxyView::orderFleet(unsigned star) {
 	unsigned origin;
 
@@ -1946,8 +2049,8 @@ void GalaxyView::drawFleetOrder(void) {
 			_game->isStarInRange(_curStar, _activePlayer)) {
 
 			for (i = 0; i < _orderFleet->shipCount(); i++) {
-				speed = MIN(speed,
-					_orderFleet->getShip(i)->warpSpeed);
+				speed = MIN(speed, _game->shipWarpSpeed(
+					_orderFleet->getShip(i)));
 			}
 
 			gameScreen->drawLine(transformX(from->x),
@@ -2350,7 +2453,9 @@ void GalaxyView::clickGameMenu(int x, int y, int arg) {
 	new MainMenuWindow(this, _game);
 }
 
-void GalaxyView::clickColoniesButton(int x, int y, int arg) STUB(this)
+void GalaxyView::clickColoniesButton(int x, int y, int arg) {
+	gui_stack->push(new ColoniesListView(_game, _activePlayer));
+}
 
 void GalaxyView::clickPlanetsButton(int x, int y, int arg) {
 	gui_stack->push(new PlanetsListView(_game, _activePlayer));
@@ -2400,7 +2505,9 @@ void GalaxyView::clickTurnButton(int x, int y, int arg) {
 	}
 }
 
-void GalaxyView::clickTreasuryInfo(int x, int y, int arg) STUB(this)
+void GalaxyView::clickTreasuryInfo(int x, int y, int arg) {
+	new TaxRateWindow(this, _game, _activePlayer);
+}
 
 void GalaxyView::clickFleetInfo(int x, int y, int arg) STUB(this)
 

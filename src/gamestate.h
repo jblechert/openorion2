@@ -166,6 +166,32 @@ enum PlanetMinerals {
 	ULTRA_RICH = 4
 };
 
+enum GovernmentType {
+	GOVERNMENT_FEUDALISM = 0,
+	GOVERNMENT_CONFEDERATION,
+	GOVERNMENT_DICTATORSHIP,
+	GOVERNMENT_IMPERIUM,
+	GOVERNMENT_DEMOCRACY,
+	GOVERNMENT_FEDERATION,
+	GOVERNMENT_UNIFICATION,
+	GOVERNMENT_GALACTIC_UNIFICATION
+};
+
+enum PlanetFlags {
+	PLANET_SOIL_ENRICHED = 0x2
+};
+
+// Special values in colony build queue. Positive values are building IDs.
+// Ships are stored as (PRODUCT_SHIP_BASE - index of UnderConstruction ship).
+enum ProductID {
+	PRODUCT_NONE = -1,
+	PRODUCT_TRADE_GOODS = -2,
+	PRODUCT_HOUSING = -3,
+	PRODUCT_SPY = -7,
+	PRODUCT_FREIGHTERS = -15,
+	PRODUCT_SHIP_BASE = -100
+};
+
 enum ColonistRace {
 	/* 0-7 = player race */
 	ANDROID = 8,
@@ -842,6 +868,8 @@ struct Colonist {
 	void save(MemoryPatchStream &stream) const;
 };
 
+unsigned buildingMaintenance(unsigned building);
+
 struct Colony {
 	uint8_t owner;
 	int8_t unknown1;	// FIXME: analyze
@@ -936,6 +964,13 @@ struct Colony {
 	uint16_t status;	// FIXME: analyze
 
 	Colony(void);
+
+	int isActive(void) const;
+	unsigned countJob(unsigned job) const;
+	// Remaining colonists will become scientists
+	void assignJobs(unsigned farmers, unsigned workers);
+	// Returns -1 if the item is not in the build queue
+	int queuePosition(int item) const;
 
 	void load(ReadStream &stream);
 	void save(MemoryPatchStream &stream) const;
@@ -1178,6 +1213,8 @@ struct Player {
 	// Learn current research topic and unlock the next one
 	void finishResearch(void);
 
+	// Best known FTL drive
+	unsigned bestDrive(void) const;
 	// Ship operating range in parsecs
 	unsigned shipRange(void) const;
 
@@ -1361,6 +1398,20 @@ protected:
 	void moveShips(void);
 	void autoSelectResearch(unsigned player_id);
 
+	// Colony economy, see economy.cpp
+	int colonyMorale(unsigned colony_id) const;
+	void updateColony(unsigned colony_id);
+	void updateGrowth(unsigned colony_id, int food_shortage);
+	int shipCost(unsigned player_id, unsigned base) const;
+	void shiftQueue(unsigned colony_id, unsigned pos);
+	int colonyBaseTarget(unsigned colony_id) const;
+	int createColony(unsigned planet_id, unsigned player_id, int outpost);
+	void finishBuilding(unsigned colony_id, unsigned building);
+	void autoBuild(unsigned colony_id);
+	void processProduction(unsigned colony_id);
+	void processGrowth(unsigned colony_id);
+	void processColonies(void);
+
 public:
 	struct GameConfig _gameConfig;
 	struct Galaxy _galaxy;
@@ -1404,6 +1455,8 @@ public:
 	// Returns 1 if there is no black hole in the way
 	int isPathClear(unsigned from_star, unsigned to_star) const;
 
+	unsigned shipWarpSpeed(const Ship *sptr) const;
+
 	// Order orbiting or leaving fleet to fly to given star. Selecting
 	// the orbited star cancels previous orders. All pointers to Fleet
 	// instances become invalid.
@@ -1412,6 +1465,31 @@ public:
 	// Process one game turn. All pointers to Fleet instances become
 	// invalid. Returns bitmask of players who finished their research.
 	unsigned nextTurn(void);
+
+	// Recalculate output of all colonies and player's budget. Call this
+	// after every change of colony jobs, build queue or tax rate.
+	void updateEconomy(unsigned player_id);
+
+	int buildCost(unsigned colony_id, int item) const;
+	int shipBuildCost(unsigned player_id, unsigned type,
+		unsigned blueprint) const;
+	// Number of turns until the current project is finished or -1
+	int buildTime(unsigned colony_id) const;
+	int queueLength(unsigned colony_id) const;
+	int canBuild(unsigned colony_id, int item) const;
+	int canBuildShip(unsigned colony_id, unsigned type,
+		unsigned blueprint) const;
+	// These methods return 1 on success
+	int queueProduct(unsigned colony_id, int item);
+	int queueShip(unsigned colony_id, unsigned type, unsigned blueprint);
+	void unqueueProduct(unsigned colony_id, unsigned pos);
+	void moveProduct(unsigned colony_id, unsigned from, unsigned to);
+	int purchaseCost(unsigned colony_id) const;
+	int purchaseProduction(unsigned colony_id);
+
+	// Land colony or outpost ship. Returns new colony ID or -1. All
+	// pointers to Fleet instances become invalid.
+	int colonizePlanet(unsigned ship_id, unsigned planet_id);
 
 	StarKnowledge isStarExplored(unsigned star_id,
 		unsigned player_id) const;
