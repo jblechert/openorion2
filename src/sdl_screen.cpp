@@ -17,8 +17,10 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <cmath>
 #include <SDL.h>
 #include <stdexcept>
+#include "utils.h"
 #include "screen.h"
 
 #define WINDOW_TITLE "OpenOrion2"
@@ -32,12 +34,18 @@ private:
 	SDL_Window *_window = NULL;
 	SDL_Renderer *_renderer = NULL;
 	SDL_Texture *_framebuffer = NULL;
-	SDL_Surface *_drawbuffer = NULL;
+	SDL_Surface *_drawbuffer = NULL;	// current drawing target
+	SDL_Surface *_mainbuffer = NULL;
+	SDL_Surface *_layerbuffer = NULL;
+	SDL_Texture *_layertex = NULL;
+	SDL_FRect _layerpos = {0, 0, 0, 0};
+	int _layerDrawn = 0, _layerVisible = 0;
 	Texture *_textures = NULL;
 	size_t _texture_count = 0, _texture_max = 0;
 	uint32_t _amask = 0, _rmask = 0, _gmask = 0, _bmask = 0;
 
 	void resizeTextureRegistry(void);
+	void resizeLayer(unsigned width, unsigned height);
 	void cleanup(void);
 
 protected:
@@ -74,6 +82,10 @@ public:
 	void setClipRegion(unsigned x, unsigned y, unsigned width,
 		unsigned height);
 	void unsetClipRegion(void);
+
+	double beginLayer(int x, int y, unsigned width, unsigned height);
+	void endLayer(void);
+	void toggleFullscreen(void);
 };
 
 void SDLScreen::resizeTextureRegistry(void) {
@@ -94,12 +106,23 @@ SDLScreen::SDLScreen(unsigned w, unsigned h) : Screen(w, h),
 	_textures(NULL), _texture_count(0), _texture_max(0), _amask(0),
 	_rmask(0), _gmask(0), _bmask(0) {
 
-	unsigned flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
+	unsigned winscale = 1, flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN |
+		SDL_WINDOW_ALLOW_HIGHDPI;
 	uint8_t *ptr;
+	SDL_Rect bounds;
+	SDL_BlendMode blend;
 
 	SDL_Init(SDL_INIT_VIDEO);
 
-	if (SDL_CreateWindowAndRenderer(w, h, flags, &_window,
+	// Open the largest window which comfortably fits on the desktop
+	if (!SDL_GetDisplayUsableBounds(0, &bounds)) {
+		while ((winscale + 1) * w <= (unsigned)bounds.w &&
+			(winscale + 1) * h + 40 <= (unsigned)bounds.h) {
+			winscale++;
+		}
+	}
+
+	if (SDL_CreateWindowAndRenderer(winscale * w, winscale * h, flags, &_window,
 		&_renderer)) {
 		throw std::runtime_error("Cannot create game window");
 	}
@@ -113,12 +136,22 @@ SDLScreen::SDLScreen(unsigned w, unsigned h) : Screen(w, h),
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
 	SDL_SetWindowTitle(_window, WINDOW_TITLE);
 
-	_framebuffer = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_RGB24,
+	_framebuffer = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_ARGB32,
 		SDL_TEXTUREACCESS_STREAMING, w, h);
 
 	if (!_framebuffer) {
 		cleanup();
 		throw std::runtime_error("Cannot create framebuffer");
+	}
+
+	// Draw buffer pixels have premultiplied alpha
+	blend = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE,
+		SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+		SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+		SDL_BLENDOPERATION_ADD);
+
+	if (SDL_SetTextureBlendMode(_framebuffer, blend)) {
+		SDL_SetTextureBlendMode(_framebuffer, SDL_BLENDMODE_BLEND);
 	}
 
 	_texture_max = 256;
@@ -134,8 +167,9 @@ SDLScreen::SDLScreen(unsigned w, unsigned h) : Screen(w, h),
 	ptr = (uint8_t*)&_bmask;
 	ptr[3] = 0xff;
 
-	_drawbuffer = SDL_CreateRGBSurface(0, w, h, 32, _rmask, _gmask, _bmask,
-		0);
+	_mainbuffer = SDL_CreateRGBSurface(0, w, h, 32, _rmask, _gmask, _bmask,
+		_amask);
+	_drawbuffer = _mainbuffer;
 
 	if (!_drawbuffer) {
 		cleanup();
@@ -162,8 +196,16 @@ void SDLScreen::cleanup(void) {
 
 	delete[] _textures;
 
-	if (_drawbuffer) {
-		SDL_FreeSurface(_drawbuffer);
+	if (_mainbuffer) {
+		SDL_FreeSurface(_mainbuffer);
+	}
+
+	if (_layerbuffer) {
+		SDL_FreeSurface(_layerbuffer);
+	}
+
+	if (_layertex) {
+		SDL_DestroyTexture(_layertex);
 	}
 
 	if (_framebuffer) {
@@ -196,39 +238,115 @@ unsigned SDLScreen::drawPitch(void) const {
 
 void SDLScreen::redraw(void) {
 	SDL_RenderClear(_renderer);
+
+	if (_layerVisible) {
+		SDL_RenderCopyF(_renderer, _layertex, NULL, &_layerpos);
+	}
+
 	SDL_RenderCopy(_renderer, _framebuffer, NULL, NULL);
 	SDL_RenderPresent(_renderer);
-	SDL_UpdateWindowSurface(_window);
 }
 
 void SDLScreen::update(void) {
-	int pitch, access, w, h;
-	uint32_t format;
-	void *pixels;
-	SDL_Surface *target;
-	SDL_Rect dstpos = {0, 0, (int)width(), (int)height()};
+	endLayer();
+	SDL_UpdateTexture(_framebuffer, NULL, _mainbuffer->pixels,
+		_mainbuffer->pitch);
 
-	if (SDL_LockTexture(_framebuffer, NULL, &pixels, &pitch)) {
-		return;
+	if (_layerDrawn) {
+		SDL_UpdateTexture(_layertex, NULL, _layerbuffer->pixels,
+			_layerbuffer->pitch);
 	}
 
-	if (SDL_QueryTexture(_framebuffer, &format, &access, &w, &h)) {
-		SDL_UnlockTexture(_framebuffer);
-		return;
-	}
-
-	target = SDL_CreateRGBSurfaceWithFormatFrom(pixels, w, h,
-		pitch / w, pitch, format);
-
-	if (!target) {
-		SDL_UnlockTexture(_framebuffer);
-		return;
-	}
-
-	SDL_BlitSurface(_drawbuffer, NULL, target, &dstpos);
-	SDL_FreeSurface(target);
-	SDL_UnlockTexture(_framebuffer);
+	_layerVisible = _layerDrawn;
+	_layerDrawn = 0;
 	redraw();
+}
+
+void SDLScreen::resizeLayer(unsigned w, unsigned h) {
+	if (_layerbuffer && _layerbuffer->w == (int)w &&
+		_layerbuffer->h == (int)h) {
+		return;
+	}
+
+	if (_layerbuffer) {
+		SDL_FreeSurface(_layerbuffer);
+		_layerbuffer = NULL;
+	}
+
+	if (_layertex) {
+		SDL_DestroyTexture(_layertex);
+		_layertex = NULL;
+	}
+
+	_layerVisible = 0;
+	_layerbuffer = SDL_CreateRGBSurface(0, w, h, 32, _rmask, _gmask,
+		_bmask, _amask);
+	_layertex = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_ARGB32,
+		SDL_TEXTUREACCESS_STREAMING, w, h);
+
+	if (!_layerbuffer || !_layertex) {
+		throw std::runtime_error("Cannot create screen layer");
+	}
+
+	SDL_SetTextureBlendMode(_layertex, SDL_BLENDMODE_NONE);
+	SDL_SetTextureScaleMode(_layertex, SDL_ScaleModeNearest);
+}
+
+double SDLScreen::beginLayer(int x, int y, unsigned w, unsigned h) {
+	SDL_Rect rect = {x, y, (int)w, (int)h};
+	int outw, outh;
+	unsigned pixsize, lw, lh;
+	double scale;
+
+	endLayer();
+
+	if (SDL_GetRendererOutputSize(_renderer, &outw, &outh)) {
+		throw std::runtime_error("Cannot get window size");
+	}
+
+	scale = MIN(outw / (double)_width, outh / (double)_height);
+	scale = MAX(scale, 1.0);
+	// Original sprites and fonts would be too small to read on high
+	// density displays without some integer upscaling
+	pixsize = (unsigned)((scale + 1) / 2);
+	lw = (unsigned)ceil(w * scale / pixsize);
+	lh = (unsigned)ceil(h * scale / pixsize);
+	resizeLayer(lw, lh);
+
+	// Align the layer to physical pixels
+	_layerpos.x = floor(x * scale) / scale;
+	_layerpos.y = floor(y * scale) / scale;
+	_layerpos.w = lw * pixsize / scale;
+	_layerpos.h = lh * pixsize / scale;
+
+	unsetClipRegion();
+	SDL_FillRect(_mainbuffer, &rect, 0);
+	_drawbuffer = _layerbuffer;
+	_width = lw;
+	_height = lh;
+	unsetClipRegion();
+	clear();
+	_layerDrawn = 1;
+	return scale / pixsize;
+}
+
+void SDLScreen::endLayer(void) {
+	if (_drawbuffer == _mainbuffer) {
+		return;
+	}
+
+	unsetClipRegion();
+	_drawbuffer = _mainbuffer;
+	_width = _mainbuffer->w;
+	_height = _mainbuffer->h;
+	unsetClipRegion();
+}
+
+void SDLScreen::toggleFullscreen(void) {
+	unsigned flags = SDL_GetWindowFlags(_window);
+
+	SDL_SetWindowFullscreen(_window, (flags & SDL_WINDOW_FULLSCREEN) ? 0 :
+		SDL_WINDOW_FULLSCREEN_DESKTOP);
 }
 
 unsigned SDLScreen::registerTexture(unsigned w, unsigned h,

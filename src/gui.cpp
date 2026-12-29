@@ -1557,6 +1557,10 @@ void GuiView::handleMouseUp(int x, int y, unsigned button) {
 	WidgetContainer::handleMouseUp(x, y, button);
 }
 
+void GuiView::handleMouseWheel(int x, int y, int delta) {
+
+}
+
 void GuiView::redraw(int x, int y, unsigned curtick) {
 	redraw(curtick);
 }

@@ -55,6 +55,7 @@ unsigned convertButton(unsigned sdlButton) {
 void main_loop(void) {
 	SDL_Event ev;
 	GuiView *view, *prev_view = NULL;
+	int mouseX = 0, mouseY = 0;
 
 	while (!gui_stack->is_empty()) {
 		view = gui_stack->top();
@@ -86,6 +87,8 @@ void main_loop(void) {
 					break;
 				}
 
+				mouseX = ev.motion.x;
+				mouseY = ev.motion.y;
 				view->handleMouseMove(ev.motion.x, ev.motion.y,
 					buttonState(ev.motion.state));
 				break;
@@ -108,6 +111,24 @@ void main_loop(void) {
 
 				view->handleMouseUp(ev.button.x, ev.button.y,
 					convertButton(ev.button.button));
+				break;
+
+			case SDL_MOUSEWHEEL:
+				view->handleMouseWheel(mouseX, mouseY,
+					ev.wheel.y);
+				break;
+
+			case SDL_KEYDOWN:
+				if (ev.key.repeat) {
+					break;
+				}
+
+				if (ev.key.keysym.sym == SDLK_F11 ||
+					(ev.key.keysym.sym == SDLK_RETURN &&
+					(ev.key.keysym.mod & KMOD_ALT))) {
+					gameScreen->toggleFullscreen();
+				}
+
 				break;
 
 			case SDL_WINDOWEVENT:

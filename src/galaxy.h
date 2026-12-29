@@ -175,14 +175,24 @@ private:
 	ImageAsset _fleetimg[MAX_FLEET_OWNERS][GALAXY_ZOOM_LEVELS];
 	ImageAsset _turnDoneLights[MAX_PLAYERS];
 	GameState *_game;
-	unsigned _zoom, _zoomX, _zoomY, _startTick, _selTick;
+	unsigned _zoom, _maxZoom, _spriteZoom, _startTick, _selTick;
+	// Galaxy coordinates of the upper left corner of the map
+	double _zoomX, _zoomY;
+	double _mapScale;	// map layer pixels per logical screen pixel
+	int _panX, _panY, _panning;
 	int _curStar, _activePlayer;
 	Fleet *_curFleet;
 
 	void initWidgets(void);
 
 protected:
-	// galaxy coordinates to screen coordinates conversion
+	// Change zoom level, keep object under given screen position in place
+	void setZoom(unsigned zoom, int x, int y);
+	void clampView(void);
+	void updateMapScale(double scale);
+	double mapUnit(void) const;	// logical pixels per galaxy unit
+
+	// galaxy coordinates to map layer coordinates conversion
 	int transformX(int x) const;
 	int transformY(int y) const;
 	int transformFleetX(const Fleet *f) const;
@@ -201,6 +211,7 @@ protected:
 
 	void drawStar(const Star *s, Font *fnt, unsigned curtick);
 	void drawFleet(const Fleet *f, unsigned curtick);
+	void redrawMap(unsigned curtick);
 	void redrawSidebar(unsigned curtick);
 
 public:
@@ -210,6 +221,9 @@ public:
 	~GalaxyView(void);
 
 	void open(void);
+
+	void handleMouseMove(int x, int y, unsigned buttons);
+	void handleMouseWheel(int x, int y, int delta);
 
 	void redraw(unsigned curtick);
 

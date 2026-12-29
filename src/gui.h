@@ -483,6 +483,9 @@ public:
 	void handleMouseDown(int x, int y, unsigned button);
 	void handleMouseUp(int x, int y, unsigned button);
 
+	// Positive delta = scrolling up
+	virtual void handleMouseWheel(int x, int y, int delta);
+
 	void redraw(int x, int y, unsigned curtick);
 	virtual void redraw(unsigned curtick) = 0;
 

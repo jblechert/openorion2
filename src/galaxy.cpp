@@ -79,6 +79,12 @@
 #define GALAXY_ANIM_LENGTH 8
 #define GALAXY_ANIM_SPEED 120
 #define GALAXY_SIDEBAR_X 579
+
+#define GALAXY_MAP_X 20
+#define GALAXY_MAP_Y 20
+#define GALAXY_MAP_WIDTH 507
+#define GALAXY_MAP_HEIGHT 401
+
 #define STAR_ANIM_SPEED 80
 #define PLANET_ANIM_SPEED 60
 
@@ -1372,9 +1378,10 @@ void StarSystemWidget::handleMouseUp(int x, int y, unsigned button) {
 	}
 }
 
-GalaxyView::GalaxyView(GameState *game) : _game(game), _zoom(0), _zoomX(0),
-	_zoomY(0), _startTick(0), _selTick(0), _curStar(-1), _activePlayer(-1),
-	_curFleet(NULL) {
+GalaxyView::GalaxyView(GameState *game) : _game(game), _zoom(0),
+	_maxZoom(0), _spriteZoom(0), _startTick(0), _selTick(0), _zoomX(0),
+	_zoomY(0), _mapScale(1), _panX(0), _panY(0), _panning(0), _curStar(-1),
+	_activePlayer(-1), _curFleet(NULL) {
 
 	uint8_t tpal[PALSIZE];
 	const uint8_t *pal;
@@ -1392,6 +1399,8 @@ GalaxyView::GalaxyView(GameState *game) : _game(game), _zoom(0), _zoomX(0),
 		throw std::runtime_error("Invalid galaxy size");
 	}
 
+	_maxZoom = _zoom;
+	updateMapScale(1);
 	_gui = gameAssets->getImage(GALAXY_ARCHIVE, ASSET_GALAXY_GUI);
 	pal = _gui->palette();
 	// convert to transparent palette
@@ -1457,7 +1466,8 @@ void GalaxyView::initWidgets(void) {
 	Widget *w;
 	const uint8_t *pal = _gui->palette();
 
-	w = createWidget(20, 20, 507, 401);
+	w = createWidget(GALAXY_MAP_X, GALAXY_MAP_Y, GALAXY_MAP_WIDTH,
+		GALAXY_MAP_HEIGHT);
 	w->setMouseUpCallback(MBUTTON_LEFT,
 		GuiMethod(*this, &GalaxyView::clickGalaxyMap));
 	w->setMouseMoveCallback(GuiMethod(*this, &GalaxyView::touchGalaxyMap));
@@ -1595,12 +1605,55 @@ void GalaxyView::initWidgets(void) {
 	}
 }
 
+double GalaxyView::mapUnit(void) const {
+	return 10.0 / galaxySizeFactors[_zoom];
+}
+
+void GalaxyView::clampView(void) {
+	double maxX, maxY;
+
+	maxX = _game->_galaxy.width - (GALAXY_MAP_WIDTH - 1) / mapUnit();
+	maxY = _game->_galaxy.height - (GALAXY_MAP_HEIGHT - 1) / mapUnit();
+	_zoomX = MAX(0.0, MIN(_zoomX, maxX));
+	_zoomY = MAX(0.0, MIN(_zoomY, maxY));
+}
+
+void GalaxyView::setZoom(unsigned zoom, int x, int y) {
+	double dx = x - GALAXY_MAP_X - 1, dy = y - GALAXY_MAP_Y - 1;
+
+	if (zoom > _maxZoom || zoom == _zoom) {
+		return;
+	}
+
+	_zoomX += dx / mapUnit();
+	_zoomY += dy / mapUnit();
+	_zoom = zoom;
+	_zoomX -= dx / mapUnit();
+	_zoomY -= dy / mapUnit();
+	clampView();
+	updateMapScale(_mapScale);
+	_curStar = -1;
+	_curFleet = NULL;
+}
+
+void GalaxyView::updateMapScale(double scale) {
+	_mapScale = scale;
+
+	// Use the largest sprites which still fit the real map resolution
+	for (_spriteZoom = 0; _spriteZoom < _zoom; _spriteZoom++) {
+		if (galaxySizeFactors[_spriteZoom] * _mapScale >=
+			galaxySizeFactors[_zoom]) {
+			break;
+		}
+	}
+}
+
 int GalaxyView::transformX(int x) const {
-	return 21 + 10 * (x - _zoomX) / galaxySizeFactors[_zoom];
+	return (int)floor(_mapScale * (1 + (x - _zoomX) * mapUnit()));
 }
 
 int GalaxyView::transformY(int y) const {
-	return 21 + 10 * (y - _zoomY) / galaxySizeFactors[_zoom];
+	return (int)floor(_mapScale * (1 + (y - _zoomY) * mapUnit()));
 }
 
 int GalaxyView::transformFleetX(const Fleet *f) const {
@@ -1612,17 +1665,17 @@ int GalaxyView::transformFleetX(const Fleet *f) const {
 	case ShipState::InOrbit:
 		img = getFleetSprite(f);
 		size = f->getOrbitedStar()->size;
-		x = _zoom ? 16 - 2 * _zoom : 18 - size;
+		x = _spriteZoom ? 16 - 2 * _spriteZoom : 18 - size;
 		return transformX(f->getX()) + x - size - img->width() / 2;
 
 	case ShipState::LeavingOrbit:
 		img = getFleetSprite(f);
 		size = f->getOrbitedStar()->size;
-		x = _zoom ? 13 - 2 * _zoom : 15 - size;
+		x = _spriteZoom ? 13 - 2 * _spriteZoom : 15 - size;
 		return transformX(f->getX()) - x + size - img->width() / 2;
 
 	case ShipState::InTransit:
-		return transformX(f->getX()) - 5 - (_zoom + 1) / 2;
+		return transformX(f->getX()) - 5 - (_spriteZoom + 1) / 2;
 	}
 
 	throw std::runtime_error("Invalid fleet state");
@@ -1635,12 +1688,12 @@ int GalaxyView::transformFleetY(const Fleet *f) const {
 	switch (f->getStatus()) {
 	case ShipState::InOrbit:
 		size = f->getOrbitedStar()->size;
-		y = _zoom ? 0 : size - 2;
+		y = _spriteZoom ? 0 : size - 2;
 		return transformY(f->getY()) + y - 14 + size;
 
 	case ShipState::LeavingOrbit:
 		size = f->getOrbitedStar()->size;
-		y = _zoom ? 0 : size - 2;
+		y = _spriteZoom ? 0 : size - 2;
 		return transformY(f->getY()) + y - 15 + size;
 
 	case ShipState::InTransit:
@@ -1653,15 +1706,15 @@ int GalaxyView::transformFleetY(const Fleet *f) const {
 const Image *GalaxyView::getFleetSprite(const Fleet *f) const {
 	unsigned color = f->getColor();
 
-	return (const Image*)_fleetimg[color][_zoom];
+	return (const Image*)_fleetimg[color][_spriteZoom];
 }
 
 const Image *GalaxyView::getStarSprite(const Star *s) const {
 	if (s->spectralClass >= SpectralClass::BlackHole) {
-		return (const Image*)_bholeimg[_zoom];
+		return (const Image*)_bholeimg[_spriteZoom];
 	}
 
-	return (const Image*)_starimg[s->spectralClass][_zoom + s->size];
+	return (const Image*)_starimg[s->spectralClass][_spriteZoom + s->size];
 }
 
 int GalaxyView::touchesFleet(unsigned x, unsigned y, const Fleet *f) const {
@@ -1725,10 +1778,14 @@ void GalaxyView::setPlayer(int player, int a, int b) {
 void GalaxyView::findObject(unsigned x, unsigned y, int *rstar,
 	Fleet **rfleet) {
 
-	unsigned i, sx, sy;
+	unsigned i;
+	int sx, sy;
 	const Image *img;
 	const BilistNode<Fleet> *fnode;
 
+	// Convert screen coordinates to map layer coordinates
+	x = (unsigned)((x - GALAXY_MAP_X + 0.5) * _mapScale);
+	y = (unsigned)((y - GALAXY_MAP_Y + 0.5) * _mapScale);
 	*rstar = -1;
 	*rfleet = NULL;
 	fnode = _game->getMovingFleets();
@@ -2006,35 +2063,66 @@ void GalaxyView::open(void) {
 	}
 }
 
-void GalaxyView::redraw(unsigned curtick) {
+void GalaxyView::handleMouseMove(int x, int y, unsigned buttons) {
+	int inside = isInRect(x, y, GALAXY_MAP_X, GALAXY_MAP_Y,
+		GALAXY_MAP_WIDTH, GALAXY_MAP_HEIGHT);
+
+	// Drag the map with right mouse button
+	if (!(buttons & (1 << MBUTTON_RIGHT)) || findWindowAt(x, y) ||
+		findModalWindow()) {
+		_panning = 0;
+	} else if (_panning) {
+		_zoomX -= (x - _panX) / mapUnit();
+		_zoomY -= (y - _panY) / mapUnit();
+		clampView();
+	} else if (inside) {
+		_panning = 1;
+	}
+
+	_panX = x;
+	_panY = y;
+	GuiView::handleMouseMove(x, y, buttons);
+}
+
+void GalaxyView::handleMouseWheel(int x, int y, int delta) {
+	if (!delta || findWindowAt(x, y) || findModalWindow() ||
+		!isInRect(x, y, GALAXY_MAP_X, GALAXY_MAP_Y, GALAXY_MAP_WIDTH,
+		GALAXY_MAP_HEIGHT)) {
+		return;
+	}
+
+	if (delta < 0) {
+		setZoom(_zoom + 1, x, y);
+	} else if (_zoom > 0) {
+		setZoom(_zoom - 1, x, y);
+	}
+}
+
+void GalaxyView::redrawMap(unsigned curtick) {
 	unsigned i, frame, bhshift = 0;
 	int x, y;
 	const Image *img;
 	Font *fnt;
-	const Player *plr;
 	BilistNode<Fleet> *fnode;
 	unsigned font_sizes[] = {FONTSIZE_MEDIUM, FONTSIZE_SMALL,
 		FONTSIZE_SMALL, FONTSIZE_SMALLER};
 
-	if (!_startTick) {
-		_startTick = curtick;
+	updateMapScale(gameScreen->beginLayer(GALAXY_MAP_X, GALAXY_MAP_Y,
+		GALAXY_MAP_WIDTH, GALAXY_MAP_HEIGHT));
+	fnt = gameFonts->getFont(font_sizes[_spriteZoom]);
+
+	for (y = 0; y < (int)gameScreen->height(); y += _bg->height()) {
+		for (x = 0; x < (int)gameScreen->width(); x += _bg->width()) {
+			_bg->draw(x, y);
+		}
 	}
-
-	if (!_selTick) {
-		_selTick = curtick;
-	}
-
-	fnt = gameFonts->getFont(font_sizes[_zoom]);
-
-	gameScreen->clear();
-	_bg->draw(0, 0);
 
 	for (i = 0; i < _game->_galaxy.nebulaCount; i++) {
 		Nebula *ptr = _game->_galaxy.nebulas + i;
 
 		x = transformX(ptr->x);
 		y = transformY(ptr->y);
-		_nebulaimg[ptr->type][_zoom]->draw(x, y);
+		_nebulaimg[ptr->type][_spriteZoom]->draw(x, y);
 	}
 
 	// Draw wormholes
@@ -2094,6 +2182,24 @@ void GalaxyView::redraw(unsigned curtick) {
 		drawFleet(fnode->data, curtick);
 	}
 
+	gameScreen->endLayer();
+}
+
+void GalaxyView::redraw(unsigned curtick) {
+	unsigned i, x, frame;
+	const Image *img;
+	const Player *plr;
+
+	if (!_startTick) {
+		_startTick = curtick;
+	}
+
+	if (!_selTick) {
+		_selTick = curtick;
+	}
+
+	gameScreen->clear();
+	redrawMap(curtick);
 	_gui->draw(0, 0);
 	x = 73;
 
@@ -2145,9 +2251,17 @@ void GalaxyView::clickInfoButton(int x, int y, int arg) {
 	gui_stack->push(new InfoView(_game, _activePlayer));
 }
 
-void GalaxyView::clickZoomInButton(int x, int y, int arg) STUB(this)
+void GalaxyView::clickZoomInButton(int x, int y, int arg) {
+	if (_zoom > 0) {
+		setZoom(_zoom - 1, GALAXY_MAP_X + GALAXY_MAP_WIDTH / 2,
+			GALAXY_MAP_Y + GALAXY_MAP_HEIGHT / 2);
+	}
+}
 
-void GalaxyView::clickZoomOutButton(int x, int y, int arg) STUB(this)
+void GalaxyView::clickZoomOutButton(int x, int y, int arg) {
+	setZoom(_zoom + 1, GALAXY_MAP_X + GALAXY_MAP_WIDTH / 2,
+		GALAXY_MAP_Y + GALAXY_MAP_HEIGHT / 2);
+}
 
 void GalaxyView::clickTurnButton(int x, int y, int arg) STUB(this)
 

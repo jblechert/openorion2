@@ -175,6 +175,7 @@ void Screen::drawBitmapTile(int x, int y, const uint8_t *image, unsigned offsx,
 			color = palette + 4 * src[j];
 
 			if (color[0]) {
+				dest[0] = 0xff;
 				dest[1] = color[1];
 				dest[2] = color[2];
 				dest[3] = color[3];
@@ -234,6 +235,7 @@ void Screen::drawSparseBitmapTile(int x, int y, const uint8_t *image,
 				color = palette + 4 * src[j];
 
 				if (color[0] && keycolor != (int)src[j]) {
+					dest[0] = 0xff;
 					dest[1] = color[1];
 					dest[2] = color[2];
 					dest[3] = color[3];
@@ -295,6 +297,7 @@ void Screen::drawSparseBitmapTileMasked(int x, int y, const uint8_t *image,
 				color = palette + 4 * src[j];
 
 				if (color[0] && keycolor != (int)src[j]) {
+					dest[0] = 0xff;
 					dest[1] = color[1];
 					dest[2] = color[2];
 					dest[3] = color[3];
@@ -344,6 +347,7 @@ void Screen::fillTransparentRect(int x, int y, unsigned w, unsigned h,
 		dest = drawbuf + (y + i) * pitch + x * 4;
 
 		for (j = 0; j < w; j++, dest += 4) {
+			dest[0] = a + (dest[0] * da) / 0xff;
 			dest[1] = (ra + dest[1] * da) / 0xff;
 			dest[2] = (ga + dest[2] * da) / 0xff;
 			dest[3] = (ba + dest[3] * da) / 0xff;
@@ -359,10 +363,15 @@ void Screen::clear(uint8_t r, uint8_t g, uint8_t b) {
 
 void Screen::setClipRegion(unsigned x, unsigned y, unsigned width,
 	unsigned height) {
-	_clipX = x;
-	_clipY = y;
-	_clipW = width;
-	_clipH = height;
+	// Coordinates may be negative integers converted to unsigned
+	Rect clip = {(int)x, (int)y, width, height};
+	const Rect full = {0, 0, _width, _height};
+
+	clip.intersect(full);
+	_clipX = clip.x;
+	_clipY = clip.y;
+	_clipW = clip.width;
+	_clipH = clip.height;
 }
 
 void Screen::unsetClipRegion(void) {

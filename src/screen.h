@@ -120,6 +120,18 @@ public:
 		unsigned height);
 	virtual void unsetClipRegion(void);
 
+	// Redirect drawing into a separate high resolution layer which will
+	// be shown under given rectangle of the logical screen. The rectangle
+	// becomes transparent in the main draw buffer. Layer contents must be
+	// drawn again in every frame. Returns the number of layer pixels
+	// per logical screen pixel. Layer origin is at (0, 0).
+	virtual double beginLayer(int x, int y, unsigned width,
+		unsigned height) = 0;
+	// Resume drawing into the main draw buffer
+	virtual void endLayer(void) = 0;
+
+	virtual void toggleFullscreen(void) = 0;
+
 	static Screen *createScreen(void);
 };
 
