@@ -167,6 +167,17 @@ public:
 	void redraw(int x, int y, unsigned curtick);
 };
 
+class StarSystemWindow : public GuiWindow {
+private:
+	const char *_name;
+
+public:
+	StarSystemWindow(GuiView *parent, GameState *game,
+		unsigned activePlayer, unsigned star);
+
+	void redraw(unsigned curtick);
+};
+
 class GalaxyView : public GuiView {
 private:
 	ImageAsset _bg, _gui, _starimg[STAR_TYPE_COUNT][GALAXY_STAR_SIZES];
@@ -182,6 +193,7 @@ private:
 	int _panX, _panY, _panning;
 	int _curStar, _activePlayer;
 	Fleet *_curFleet;
+	Fleet *_orderFleet;	// fleet waiting for movement orders
 
 	void initWidgets(void);
 
@@ -212,6 +224,8 @@ protected:
 	void drawStar(const Star *s, Font *fnt, unsigned curtick);
 	void drawFleet(const Fleet *f, unsigned curtick);
 	void redrawMap(unsigned curtick);
+	void drawFleetOrder(void);
+	void orderFleet(unsigned star);
 	void redrawSidebar(unsigned curtick);
 
 public:

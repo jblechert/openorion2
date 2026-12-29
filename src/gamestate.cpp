@@ -19,6 +19,8 @@
 
 #include <cstring>
 #include <stdexcept>
+#include <cstdlib>
+#include <cmath>
 #include "lang.h"
 #include "lbx.h"
 #include "tech.h"
@@ -1691,6 +1693,116 @@ int Player::isPlayerVisible(unsigned player_id) const {
 		playerContacts[player_id];
 }
 
+void Player::selectResearch(unsigned topic_id, unsigned tech_id) {
+	unsigned i, count = 0, options[MAX_RESEARCH_CHOICES];
+	const ResearchChoice *group;
+
+	if (topic_id >= MAX_RESEARCH_TOPICS) {
+		throw std::out_of_range("Invalid research topic ID");
+	}
+
+	group = research_choices + topic_id;
+
+	if (traits[TRAIT_UNCREATIVE] && !group->research_all &&
+		!isHyperTopic(topic_id)) {
+		// Repeated selection must not provide another random pick
+		if (topic_id == researchTopic) {
+			return;
+		}
+
+		for (i = 0; i < MAX_RESEARCH_CHOICES && group->choices[i]; i++) {
+			if (canResearchTech(group->choices[i])) {
+				options[count++] = group->choices[i];
+			}
+		}
+
+		if (count) {
+			tech_id = options[rand() % count];
+		}
+	}
+
+	researchTopic = topic_id;
+	researchItem = tech_id;
+}
+
+int Player::advanceResearch(void) {
+	unsigned cost;
+
+	if (researchProduced > 0) {
+		researchProgress += researchProduced;
+	}
+
+	if (!researchTopic) {
+		return 0;
+	}
+
+	cost = researchCost(researchTopic, 1);
+
+	// Breakthrough may come any time after paying the base cost and it
+	// is certain after paying twice as much
+	if (researchProgress < cost ||
+		(unsigned)rand() % cost >= researchProgress - cost + 1) {
+		return 0;
+	}
+
+	finishResearch();
+	return 1;
+}
+
+void Player::finishResearch(void) {
+	const ResearchChoice *group = research_choices + researchTopic;
+	unsigned i, tech;
+	int next;
+
+	if (isHyperTopic(researchTopic)) {
+		hyperTechLevels[group->choices[0] - MAX_APPLIED_TECHS]++;
+	} else {
+		for (i = 0; i < MAX_RESEARCH_CHOICES; i++) {
+			tech = group->choices[i];
+
+			if (!tech) {
+				break;
+			}
+
+			if (techs[tech] == RSTATE_KNOWN) {
+				continue;
+			}
+
+			if (tech == researchItem || group->research_all ||
+				traits[TRAIT_CREATIVE]) {
+				techs[tech] = RSTATE_KNOWN;
+			} else {
+				techs[tech] = RSTATE_DISABLED;
+			}
+		}
+
+		researchTopics[researchTopic] = RSTATE_KNOWN;
+		next = nextResearchTopic(researchTopic);
+
+		if (next >= 0 && researchTopics[next] != RSTATE_KNOWN) {
+			researchTopics[next] = RSTATE_READY;
+		}
+	}
+
+	researchTopic = 0;
+	researchItem = 0;
+	researchProgress = 0;
+}
+
+unsigned Player::shipRange(void) const {
+	if (knowsTechnology(TECH_THORIUM_FUEL_CELLS)) {
+		return UNLIMITED_RANGE;
+	} else if (knowsTechnology(TECH_URRIDIUM_FUEL_CELLS)) {
+		return 12;
+	} else if (knowsTechnology(TECH_IRIDIUM_FUEL_CELLS)) {
+		return 9;
+	} else if (knowsTechnology(TECH_DEUTERIUM_FUEL_CELLS)) {
+		return 6;
+	}
+
+	return 4;
+}
+
 void Player::validate(void) const {
 	unsigned i;
 
@@ -2298,6 +2410,235 @@ void GameState::removeFleet(Fleet *flt) {
 			return;
 		}
 	}
+}
+
+void GameState::rebuildFleets(void) {
+	unsigned i;
+	BilistNode<Fleet> *node, *next;
+	BilistNode<Fleet> *lists[2 * MAX_STARS + 1];
+	unsigned count = 0;
+
+	lists[count++] = _firstMovingFleet.next();
+
+	for (i = 0; i < _starSystemCount; i++) {
+		lists[count++] = _starSystems[i].getOrbitingFleets();
+		lists[count++] = _starSystems[i].getLeavingFleets();
+	}
+
+	for (i = 0; i < count; i++) {
+		// The last node in each list is an empty sentinel
+		for (node = lists[i]; node && node->data; node = next) {
+			next = node->next();
+			node->data->discard();
+			node->discard();
+		}
+	}
+
+	createFleets();
+}
+
+unsigned GameState::travelTime(int x1, int y1, int x2, int y2,
+	unsigned warpSpeed) {
+
+	double dist = hypot(x2 - x1, y2 - y1);
+
+	if (!warpSpeed) {
+		throw std::invalid_argument("Ship cannot travel between stars");
+	}
+
+	return MAX(1, (int)ceil(dist / (PARSEC_SIZE * warpSpeed)));
+}
+
+int GameState::isStarInRange(unsigned star_id, unsigned player_id) const {
+	unsigned i, range = _players[player_id].shipRange();
+	const Star *base, *target = _starSystems + star_id;
+
+	if (range == UNLIMITED_RANGE) {
+		return 1;
+	}
+
+	for (i = 0; i < _colonyCount; i++) {
+		const Colony *cptr = _colonies + i;
+
+		if (cptr->owner != player_id || cptr->planet < 0) {
+			continue;
+		}
+
+		base = _starSystems + _planets[cptr->planet].star;
+
+		if (hypot(target->x - base->x, target->y - base->y) <=
+			range * PARSEC_SIZE) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int GameState::isPathClear(unsigned from_star, unsigned to_star) const {
+	return !checkBitfield(_starSystems[from_star].blackHoleBlocks,
+		to_star);
+}
+
+void GameState::sendFleet(Fleet *flt, unsigned star_id) {
+	size_t i;
+	Star *origin = flt->getOrbitedStar(), *dest;
+	unsigned origin_id, speed = 0;
+
+	if (star_id >= _starSystemCount || flt->getOwner() >= _playerCount ||
+		flt->getStatus() == ShipState::InTransit) {
+		throw std::invalid_argument("Invalid fleet order");
+	}
+
+	origin_id = origin - _starSystems;
+	dest = _starSystems + star_id;
+
+	if (origin_id != star_id && (!isPathClear(origin_id, star_id) ||
+		!isStarInRange(star_id, flt->getOwner()))) {
+		throw std::invalid_argument("Fleet cannot reach the star");
+	}
+
+	// Fleet speed is limited by the slowest ship
+	for (i = 0; i < flt->shipCount(); i++) {
+		const Ship *s = flt->getShip(i);
+
+		speed = i ? MIN(speed, s->warpSpeed) : s->warpSpeed;
+	}
+
+	for (i = 0; i < flt->shipCount(); i++) {
+		Ship *s = flt->getShip(i);
+
+		if (origin_id == star_id) {
+			s->status = ShipState::InOrbit;
+			s->star = star_id;
+			s->eta = 0;
+			continue;
+		}
+
+		s->eta = travelTime(origin->x, origin->y, dest->x, dest->y,
+			speed);
+		s->status = ShipState::LeavingOrbit;
+		s->star = star_id + 500 * ShipState::LeavingOrbit;
+	}
+
+	rebuildFleets();
+}
+
+void GameState::moveShips(void) {
+	unsigned i, star_id;
+	Ship *s;
+	Star *dest;
+
+	for (i = 0; i < _shipCount; i++) {
+		s = _ships + i;
+
+		if (s->status != ShipState::InTransit &&
+			s->status != ShipState::LeavingOrbit) {
+			continue;
+		}
+
+		star_id = s->getStarID();
+
+		// Special destinations are not implemented yet
+		if (star_id >= _starSystemCount) {
+			continue;
+		}
+
+		dest = _starSystems + star_id;
+
+		if (s->eta > 1) {
+			// All ships in a fleet have the same ETA so that
+			// ships with different speed stay together
+			s->x += (dest->x - s->x) / (int)s->eta;
+			s->y += (dest->y - s->y) / (int)s->eta;
+			s->eta--;
+			s->status = ShipState::InTransit;
+			s->star = star_id + 500 * ShipState::InTransit;
+			continue;
+		}
+
+		s->x = dest->x;
+		s->y = dest->y;
+		s->eta = 0;
+		s->status = ShipState::InOrbit;
+		s->star = star_id;
+
+		if (s->owner < _playerCount &&
+			!(dest->visited & (1 << s->owner))) {
+			dest->visited |= 1 << s->owner;
+			dest->justVisited |= 1 << s->owner;
+		}
+	}
+}
+
+void GameState::autoSelectResearch(unsigned player_id) {
+	unsigned i, j, tech, best = 0, best_tech = 0;
+	Player *pptr = _players + player_id;
+
+	// FIXME: Implement real AI
+	for (i = 1; i < MAX_RESEARCH_TOPICS; i++) {
+		if (!pptr->canResearchTopic(i) || (best &&
+			pptr->researchCost(i, 1) >=
+			pptr->researchCost(best, 1))) {
+			continue;
+		}
+
+		best = i;
+		best_tech = 0;
+
+		for (j = 0; j < MAX_RESEARCH_CHOICES; j++) {
+			tech = research_choices[i].choices[j];
+
+			if (!tech) {
+				break;
+			}
+
+			if (isHyperTopic(i) || pptr->canResearchTech(tech)) {
+				best_tech = tech;
+				break;
+			}
+		}
+	}
+
+	if (best) {
+		pptr->selectResearch(best, best_tech);
+	}
+}
+
+unsigned GameState::nextTurn(void) {
+	unsigned i, ret = 0;
+	Player *pptr;
+
+	// FIXME: Implement colony production, population growth, combat,
+	// diplomacy, random events and AI orders
+	for (i = 0; i < _starSystemCount; i++) {
+		_starSystems[i].justVisited = 0;
+	}
+
+	for (i = 0; i < _playerCount; i++) {
+		pptr = _players + i;
+
+		if (pptr->eliminated) {
+			continue;
+		}
+
+		pptr->BC += pptr->surplusBC;
+
+		if (!pptr->advanceResearch()) {
+			continue;
+		}
+
+		ret |= 1 << i;
+
+		if (pptr->objective != OBJECTIVE_HUMAN) {
+			autoSelectResearch(i);
+		}
+	}
+
+	moveShips();
+	rebuildFleets();
+	_gameConfig.stardate++;
+	return ret;
 }
 
 void GameState::load(SeekableReadStream &stream) {

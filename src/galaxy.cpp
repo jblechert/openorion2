@@ -85,6 +85,9 @@
 #define GALAXY_MAP_WIDTH 507
 #define GALAXY_MAP_HEIGHT 401
 
+#define STARWINDOW_WIDTH 337
+#define STARWINDOW_HEIGHT 234
+
 #define STAR_ANIM_SPEED 80
 #define PLANET_ANIM_SPEED 60
 
@@ -1378,10 +1381,49 @@ void StarSystemWidget::handleMouseUp(int x, int y, unsigned button) {
 	}
 }
 
+StarSystemWindow::StarSystemWindow(GuiView *parent, GameState *game,
+	unsigned activePlayer, unsigned star) :
+	GuiWindow(parent, WINDOW_MODAL), _name(NULL) {
+
+	Widget *w;
+
+	if (game->isStarExplored(star, activePlayer)) {
+		_name = game->_starSystems[star].name;
+	}
+
+	_width = STARWINDOW_WIDTH;
+	_height = STARWINDOW_HEIGHT;
+	_x = GALAXY_MAP_X + (GALAXY_MAP_WIDTH - (int)_width) / 2;
+	_y = GALAXY_MAP_Y + (GALAXY_MAP_HEIGHT - (int)_height) / 2;
+
+	addWidget(new StarSystemWidget(4, 22, 329, 189, game, activePlayer,
+		star));
+	w = createWidget(0, 212, _width, 20);
+	w->setMouseUpCallback(MBUTTON_LEFT,
+		GuiMethod<GuiWindow>(*this, &StarSystemWindow::close));
+}
+
+void StarSystemWindow::redraw(unsigned curtick) {
+	Font *fnt = gameFonts->getFont(FONTSIZE_MEDIUM);
+	int x = _x + _width / 2;
+
+	gameScreen->fillRect(_x, _y, _width, _height, 0, 0, 0);
+	drawFrame(_x, _y, _width, _height, planetInfoFrame);
+
+	if (_name) {
+		fnt->centerText(x, _y + 7, FONT_COLOR_GALAXY_GUI, _name,
+			OUTLINE_FULL);
+	}
+
+	redrawWidgets(_x, _y, curtick);
+	fnt->centerText(x, _y + 215, FONT_COLOR_GALAXY_GUI, "CLOSE",
+		OUTLINE_FULL);
+}
+
 GalaxyView::GalaxyView(GameState *game) : _game(game), _zoom(0),
 	_maxZoom(0), _spriteZoom(0), _startTick(0), _selTick(0), _zoomX(0),
 	_zoomY(0), _mapScale(1), _panX(0), _panY(0), _panning(0), _curStar(-1),
-	_activePlayer(-1), _curFleet(NULL) {
+	_activePlayer(-1), _curFleet(NULL), _orderFleet(NULL) {
 
 	uint8_t tpal[PALSIZE];
 	const uint8_t *pal;
@@ -1838,15 +1880,91 @@ void GalaxyView::clickGalaxyMap(int x, int y, int arg) {
 
 	findObject(x, y, &star, &f);
 
-	if (star >= 0) {
-		new MessageBoxWindow(this, "Not implemented yet");
+	if (_orderFleet) {
+		// Clicking anything except stars cancels fleet selection
+		if (star >= 0) {
+			orderFleet(star);
+		}
+
+		_orderFleet = NULL;
 		return;
 	}
 
-	if (f) {
-		new MessageBoxWindow(this, "Not implemented yet");
+	if (star >= 0) {
+		if (_game->_starSystems[star].spectralClass <
+			SpectralClass::BlackHole) {
+			new StarSystemWindow(this, _game, _activePlayer, star);
+		}
+
 		return;
 	}
+
+	if (f && f->getOwner() == _activePlayer &&
+		f->getStatus() != ShipState::InTransit) {
+		_orderFleet = f;
+	}
+}
+
+void GalaxyView::orderFleet(unsigned star) {
+	unsigned origin;
+
+	origin = _orderFleet->getOrbitedStar() - _game->_starSystems;
+
+	if (star != origin && !_game->isPathClear(origin, star)) {
+		new MessageBoxWindow(this, "A black hole blocks the way.");
+		return;
+	}
+
+	if (star != origin && !_game->isStarInRange(star, _activePlayer)) {
+		new MessageBoxWindow(this, "This star is out of range.");
+		return;
+	}
+
+	_curFleet = NULL;
+	_game->sendFleet(_orderFleet, star);
+}
+
+void GalaxyView::drawFleetOrder(void) {
+	unsigned i, origin, speed = 0xff;
+	const Star *from, *to;
+	Font *fnt = gameFonts->getFont(FONTSIZE_SMALL);
+	StringBuffer buf;
+
+	if (!_orderFleet) {
+		return;
+	}
+
+	from = _orderFleet->getOrbitedStar();
+	origin = from - _game->_starSystems;
+	buf.printf("%u ships: select destination",
+		(unsigned)_orderFleet->shipCount());
+
+	if (_curStar >= 0 && _curStar != (int)origin) {
+		to = _game->_starSystems + _curStar;
+
+		if (_game->isPathClear(origin, _curStar) &&
+			_game->isStarInRange(_curStar, _activePlayer)) {
+
+			for (i = 0; i < _orderFleet->shipCount(); i++) {
+				speed = MIN(speed,
+					_orderFleet->getShip(i)->warpSpeed);
+			}
+
+			gameScreen->drawLine(transformX(from->x),
+				transformY(from->y), transformX(to->x),
+				transformY(to->y), 0x20, 0xc0, 0x20);
+			buf.printf("%u turns", GameState::travelTime(from->x,
+				from->y, to->x, to->y, speed));
+		} else {
+			gameScreen->drawLine(transformX(from->x),
+				transformY(from->y), transformX(to->x),
+				transformY(to->y), 0xc0, 0x20, 0x20);
+			buf.printf("Cannot reach this star");
+		}
+	}
+
+	fnt->centerText(gameScreen->width() / 2, 8, FONT_COLOR_GALAXY_GUI,
+		buf.c_str(), OUTLINE_FULL);
 }
 
 void GalaxyView::touchGalaxyMap(int x, int y, int arg) {
@@ -2182,6 +2300,7 @@ void GalaxyView::redrawMap(unsigned curtick) {
 		drawFleet(fnode->data, curtick);
 	}
 
+	drawFleetOrder();
 	gameScreen->endLayer();
 }
 
@@ -2263,7 +2382,23 @@ void GalaxyView::clickZoomOutButton(int x, int y, int arg) {
 		GALAXY_MAP_Y + GALAXY_MAP_HEIGHT / 2);
 }
 
-void GalaxyView::clickTurnButton(int x, int y, int arg) STUB(this)
+void GalaxyView::clickTurnButton(int x, int y, int arg) {
+	unsigned finished;
+
+	if (_activePlayer < 0) {
+		return;
+	}
+
+	// Turn processing invalidates all fleet pointers
+	_curFleet = NULL;
+	_orderFleet = NULL;
+	finished = _game->nextTurn();
+	_game->setActivePlayer(_activePlayer);
+
+	if (finished & (1 << _activePlayer)) {
+		new ResearchSelectWindow(this, _game, _activePlayer, 0);
+	}
+}
 
 void GalaxyView::clickTreasuryInfo(int x, int y, int arg) STUB(this)
 

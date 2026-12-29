@@ -121,6 +121,8 @@ public:
 
 	int isSelected(void) const;
 	int isHighlighted(void) const;
+	ResearchTopic selectedTopic(void) const;
+	Technology selectedTech(void) const;
 	unsigned researchCost(int full = 0) const;
 
 	void setHighlightCallback(const GuiCallback &callback);
@@ -191,5 +193,9 @@ public:
 extern const ResearchChoice research_choices[MAX_RESEARCH_TOPICS];
 
 int isHyperTopic(unsigned topic);
+
+// Find research area of given topic and the topic which follows it.
+// Hyper-advanced topics follow themselves. Returns -1 for unknown topic.
+int nextResearchTopic(unsigned topic);
 
 #endif

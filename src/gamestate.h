@@ -76,6 +76,10 @@
 #define MAX_SHIPS 500
 
 #define MAX_POPULATION 42
+// Map distance units per parsec
+#define PARSEC_SIZE 30
+#define UNLIMITED_RANGE 0xffff
+
 #define MAX_RACES (MAX_PLAYERS+2)	// player races + androids + natives
 #define MAX_BUILD_QUEUE 7
 #define MAX_BUILDINGS 49
@@ -1166,6 +1170,17 @@ struct Player {
 	int canResearchTopic(unsigned topic_id) const;
 	unsigned researchCost(unsigned topic_id, int full) const;
 
+	// Change current research project. Uncreative races get a random
+	// application instead of the requested one.
+	void selectResearch(unsigned topic_id, unsigned tech_id);
+	// Add research points for one turn. Returns 1 on breakthrough.
+	int advanceResearch(void);
+	// Learn current research topic and unlock the next one
+	void finishResearch(void);
+
+	// Ship operating range in parsecs
+	unsigned shipRange(void) const;
+
 	// returns 1 if the technology can be researched at some point
 	int canResearchTech(unsigned tech_id) const;
 
@@ -1340,6 +1355,11 @@ protected:
 
 	void addFleet(Fleet *flt);
 	void removeFleet(Fleet *flt);
+	// Discard all fleets and create them again from ship data
+	void rebuildFleets(void);
+
+	void moveShips(void);
+	void autoSelectResearch(unsigned player_id);
 
 public:
 	struct GameConfig _gameConfig;
@@ -1375,6 +1395,23 @@ public:
 	BilistNode<Fleet> *getMovingFleets(void);
 	const BilistNode<Fleet> *getMovingFleets(void) const;
 	Fleet *findFleet(const Ship *s);
+
+	// Number of turns needed to fly between two points
+	static unsigned travelTime(int x1, int y1, int x2, int y2,
+		unsigned warpSpeed);
+	// Returns 1 if player's ships have enough fuel to reach the star
+	int isStarInRange(unsigned star_id, unsigned player_id) const;
+	// Returns 1 if there is no black hole in the way
+	int isPathClear(unsigned from_star, unsigned to_star) const;
+
+	// Order orbiting or leaving fleet to fly to given star. Selecting
+	// the orbited star cancels previous orders. All pointers to Fleet
+	// instances become invalid.
+	void sendFleet(Fleet *flt, unsigned star_id);
+
+	// Process one game turn. All pointers to Fleet instances become
+	// invalid. Returns bitmask of players who finished their research.
+	unsigned nextTurn(void);
 
 	StarKnowledge isStarExplored(unsigned star_id,
 		unsigned player_id) const;

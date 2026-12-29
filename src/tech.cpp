@@ -760,6 +760,14 @@ int ResearchSelectWidget::isSelected(void) const {
 	return _game->_players[_activePlayer].researchTopic == (uint8_t)_topic;
 }
 
+ResearchTopic ResearchSelectWidget::selectedTopic(void) const {
+	return _topic;
+}
+
+Technology ResearchSelectWidget::selectedTech(void) const {
+	return _selection < 0 ? _choices[0] : _choices[_selection];
+}
+
 int ResearchSelectWidget::isHighlighted(void) const {
 	return _highlight >= 0;
 }
@@ -1006,7 +1014,10 @@ void ResearchSelectWindow::techHighlightChanged(int x, int y, int arg) {
 }
 
 void ResearchSelectWindow::techSelected(int x, int y, int arg) {
-	new MessageBoxWindow(_parent, "Not implemented yet");
+	ResearchSelectWidget *w = _techChoices[arg];
+
+	_game->_players[_activePlayer].selectResearch(w->selectedTopic(),
+		w->selectedTech());
 	close();
 }
 
@@ -1240,4 +1251,22 @@ void ResearchListWindow::redraw(unsigned curtick) {
 
 int isHyperTopic(unsigned topic) {
 	return topic >= TOPIC_HYPER_BIOLOGY;
+}
+
+int nextResearchTopic(unsigned topic) {
+	unsigned i, j;
+
+	for (i = 0; i < MAX_RESEARCH_AREAS; i++) {
+		for (j = 0; !isHyperTopic(techtree[i][j]); j++) {
+			if (techtree[i][j] == topic) {
+				return techtree[i][j + 1];
+			}
+		}
+
+		if (techtree[i][j] == topic) {
+			return topic;
+		}
+	}
+
+	return -1;
 }
