@@ -1355,6 +1355,14 @@ void GuiWindow::handleMouseDown(int x, int y, unsigned button) {
 	}
 }
 
+void GuiWindow::handleKey(unsigned key) {
+
+}
+
+void GuiWindow::handleText(const char *text) {
+
+}
+
 void GuiWindow::handleMouseUp(int x, int y, unsigned button) {
 	WidgetContainer::handleMouseUp(x - _x, y - _y, button);
 
@@ -1559,6 +1567,28 @@ void GuiView::handleMouseUp(int x, int y, unsigned button) {
 
 void GuiView::handleMouseWheel(int x, int y, int delta) {
 
+}
+
+int GuiView::handleKey(unsigned key) {
+	BilistNode<GuiWindow> *node = _firstWindow.next();
+
+	if (!node || node == &_lastWindow) {
+		return 0;
+	}
+
+	node->data->handleKey(key);
+	return 1;
+}
+
+int GuiView::handleText(const char *text) {
+	BilistNode<GuiWindow> *node = _firstWindow.next();
+
+	if (!node || node == &_lastWindow) {
+		return 0;
+	}
+
+	node->data->handleText(text);
+	return 1;
 }
 
 void GuiView::redraw(int x, int y, unsigned curtick) {

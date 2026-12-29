@@ -50,6 +50,7 @@
 #define PLAYER_NAME_SIZE 0x14
 #define PLAYER_RACE_SIZE 15
 #define RACE_COUNT 13
+#define RULERS_PER_RACE 8
 #define GRAVITY_LEVEL_COUNT 3
 #define TRAITS_COUNT 31
 
@@ -828,6 +829,56 @@ struct GameConfig {
 	void save(MemoryPatchStream &stream) const;
 };
 
+enum Difficulty {
+	DIFFICULTY_TUTOR,
+	DIFFICULTY_EASY,
+	DIFFICULTY_AVERAGE,
+	DIFFICULTY_HARD,
+	DIFFICULTY_IMPOSSIBLE,
+	DIFFICULTY_COUNT
+};
+
+enum GalaxySize {
+	GALAXY_SMALL,
+	GALAXY_MEDIUM,
+	GALAXY_LARGE,
+	GALAXY_HUGE,
+	GALAXY_SIZE_COUNT
+};
+
+enum GalaxyAge {
+	GALAXY_MINERAL_RICH,
+	GALAXY_AVERAGE,
+	GALAXY_ORGANIC_RICH,
+	GALAXY_AGE_COUNT
+};
+
+enum TechLevel {
+	TECHLEVEL_PREWARP,
+	TECHLEVEL_AVERAGE,
+	TECHLEVEL_POSTWARP,
+	TECHLEVEL_COUNT
+};
+
+// Galaxy setup selected on the new game screen
+struct GameSettings {
+	uint8_t antarans;
+	uint8_t difficulty;
+	uint8_t playerCount;
+	uint8_t galaxySize;
+	uint8_t galaxyAge;
+	uint8_t strategicCombat;
+	uint8_t techLevel;
+	uint8_t randomEvents;	// saved in GameConfig
+
+	GameSettings(void);
+
+	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
+
+	void validate(void) const;
+};
+
 struct Nebula {
 	uint16_t x, y;
 	uint8_t type;
@@ -872,7 +923,7 @@ unsigned buildingMaintenance(unsigned building);
 
 struct Colony {
 	uint8_t owner;
-	int8_t unknown1;	// FIXME: analyze
+	int8_t allocatedTo;	// player who may use this free slot
 	int16_t planet;
 	int16_t unknown2;	// FIXME: analyze
 	uint8_t is_outpost;
@@ -1217,6 +1268,8 @@ struct Player {
 	unsigned bestDrive(void) const;
 	// Ship operating range in parsecs
 	unsigned shipRange(void) const;
+	// Scanner range in parsecs without any bonuses
+	unsigned scannerRange(void) const;
 
 	// returns 1 if the technology can be researched at some point
 	int canResearchTech(unsigned tech_id) const;
@@ -1411,9 +1464,29 @@ protected:
 	void processProduction(unsigned colony_id);
 	void processGrowth(unsigned colony_id);
 	void processColonies(void);
+	void allocateSlots(void);
+
+	// Creation of a new galaxy, see newgame.cpp
+	void createTemplate(void);
+	void createStars(void);
+	void selectHomes(unsigned *homes) const;
+	unsigned createPlanet(unsigned star_id, unsigned orbit, unsigned type);
+	int createSpecial(unsigned star_id);
+	void createSystem(unsigned star_id, int home);
+	void createWormholes(void);
+	void findBlockedPaths(void);
+	void nameStars(void);
+	void createMonster(unsigned star_id, unsigned owner);
+	void placeMonsters(void);
+	void initLeaders(void);
+	void initTechs(Player *pptr);
+	void initPlayer(unsigned player_id, unsigned race, unsigned color);
+	void createHome(unsigned player_id, unsigned star_id);
+	void initDiplomacy(void);
 
 public:
 	struct GameConfig _gameConfig;
+	struct GameSettings _settings;
 	struct Galaxy _galaxy;
 	uint16_t _starSystemCount;
 	Star _starSystems[MAX_STARS];
@@ -1432,6 +1505,11 @@ public:
 
 	void load(SeekableReadStream &stream);
 	void load(const char *filename);
+
+	// Create new galaxy. The instance must not contain any other game.
+	void newGame(const GameSettings &settings, unsigned race,
+		unsigned color, const char *ruler);
+
 	void save(WriteStream &output) const;
 	void save(const char *filename) const;
 	void validate(void) const;
@@ -1452,6 +1530,12 @@ public:
 		unsigned warpSpeed);
 	// Returns 1 if player's ships have enough fuel to reach the star
 	int isStarInRange(unsigned star_id, unsigned player_id) const;
+
+	// Fleets of other players are visible only in range of scanners
+	int isFleetVisible(const Fleet *flt, int player_id) const;
+	// Returns the first visible fleet in the list or NULL
+	Fleet *firstVisibleFleet(const BilistNode<Fleet> *node,
+		int player_id) const;
 	// Returns 1 if there is no black hole in the way
 	int isPathClear(unsigned from_star, unsigned to_star) const;
 
@@ -1562,6 +1646,9 @@ public:
 	uint16_t getX(void) const;
 	uint16_t getY(void) const;
 };
+
+// Load traits of predefined race into array of TRAITS_COUNT values
+void loadRaceTraits(int8_t *traits, unsigned race);
 
 int cmpPlanetClimate(const GameState *game, int player, unsigned a,
 	unsigned b);

@@ -67,6 +67,7 @@ void engine_shutdown(void) {
 int main(int argc, char **argv) {
 	// Honor system locale
 	setlocale(LC_ALL, "");
+	srand(time(NULL));
 
 	try {
 		init_paths(argv[0]);

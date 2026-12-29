@@ -28,6 +28,7 @@
 #include "gamestate.h"
 
 #define COLONY_COUNT_OFFSET 0x25b
+#define SETTINGS_OFFSET 0x101
 
 const unsigned galaxySizeFactors[GALAXY_ZOOM_LEVELS] = {10, 15, 20, 30};
 
@@ -243,6 +244,45 @@ void GameConfig::save(MemoryPatchStream &stream) const {
 	stream.writeUint8(shipInitiative);
 }
 
+GameSettings::GameSettings(void) : antarans(1),
+	difficulty(DIFFICULTY_AVERAGE), playerCount(5),
+	galaxySize(GALAXY_MEDIUM), galaxyAge(GALAXY_AVERAGE),
+	strategicCombat(0), techLevel(TECHLEVEL_AVERAGE), randomEvents(1) {
+
+}
+
+void GameSettings::load(ReadStream &stream) {
+	antarans = stream.readUint8();
+	difficulty = stream.readUint8();
+	playerCount = stream.readUint8();
+	galaxySize = stream.readUint8();
+	galaxyAge = stream.readUint8();
+	strategicCombat = stream.readUint8();
+	techLevel = stream.readUint8();
+}
+
+void GameSettings::save(MemoryPatchStream &stream) const {
+	stream.writeUint8(antarans);
+	stream.writeUint8(difficulty);
+	stream.writeUint8(playerCount);
+	stream.writeUint8(galaxySize);
+	stream.writeUint8(galaxyAge);
+	stream.writeUint8(strategicCombat);
+	stream.writeUint8(techLevel);
+}
+
+void GameSettings::validate(void) const {
+	if (difficulty >= DIFFICULTY_COUNT) {
+		throw std::runtime_error("Invalid game difficulty");
+	}
+
+	if (playerCount < 2 || playerCount > MAX_PLAYERS ||
+		galaxySize >= GALAXY_SIZE_COUNT ||
+		galaxyAge >= GALAXY_AGE_COUNT || techLevel > TECHLEVEL_COUNT) {
+		throw std::runtime_error("Invalid galaxy settings");
+	}
+}
+
 Nebula::Nebula(void) : x(0), y(0), type(0) {
 
 }
@@ -352,7 +392,7 @@ Colony::Colony(void) {
 	size_t i;
 
 	owner = -1;
-	unknown1 = -1;
+	allocatedTo = -1;
 	planet = -1;
 	unknown2 = -1;
 	is_outpost = 0;
@@ -426,7 +466,7 @@ void Colony::load(ReadStream &stream) {
 	size_t i;
 
 	owner = stream.readUint8();
-	unknown1 = stream.readSint8();
+	allocatedTo = stream.readSint8();
 	planet = stream.readSint16LE();
 	unknown2 = stream.readSint16LE();
 	is_outpost = stream.readUint8();
@@ -516,7 +556,7 @@ void Colony::save(MemoryPatchStream &stream) const {
 	size_t i;
 
 	stream.writeUint8(owner);
-	stream.writeSint8(unknown1);
+	stream.writeSint8(allocatedTo);
 	stream.writeSint16LE(planet);
 	stream.writeSint16LE(unknown2);
 	stream.writeUint8(is_outpost);
@@ -1233,6 +1273,7 @@ void SettlerInfo::save(MemoryPatchStream &stream) const {
 Player::Player(void) {
 	memset(name, 0, PLAYER_NAME_SIZE);
 	memset(race, 0, PLAYER_RACE_SIZE);
+	eliminated = 0;
 	picture = 0;
 	color = 0;
 	personality = 0;
@@ -1250,6 +1291,7 @@ Player::Player(void) {
 	usedCommandPoints = 0;
 	foodFreighted = 0;
 	settlersFreighted = 0;
+	memset(settlers, 0, sizeof(settlers));
 
 	totalPop = 0;
 	foodProduced = 0;
@@ -1268,7 +1310,7 @@ Player::Player(void) {
 	tributeCost = 0;
 	officerMaintenance = 0;
 
-	memset(researchTopics, 1, MAX_RESEARCH_TOPICS * sizeof(uint8_t));
+	memset(researchTopics, 0, MAX_RESEARCH_TOPICS * sizeof(uint8_t));
 	memset(techs, 0, MAX_TECHNOLOGIES * sizeof(uint8_t));
 
 	researchProgress = 0;
@@ -1289,6 +1331,9 @@ Player::Player(void) {
 	memset(buildingHistory, 0, MAX_HISTORY_LENGTH * sizeof(uint8_t));
 	memset(spies, 0, MAX_PLAYERS * sizeof(uint8_t));
 
+	memset(traits, 0, TRAITS_COUNT * sizeof(int8_t));
+
+	infoPanel = 0;
 	galaxyCharted = 0;
 }
 
@@ -1804,6 +1849,20 @@ unsigned Player::bestDrive(void) const {
 	return 1;
 }
 
+unsigned Player::scannerRange(void) const {
+	if (knowsTechnology(TECH_SENSORS)) {
+		return 8;
+	} else if (knowsTechnology(TECH_NEUTRON_SCANNER)) {
+		return 5;
+	} else if (knowsTechnology(TECH_TACHYON_SCANNER)) {
+		return 3;
+	} else if (knowsTechnology(TECH_SPACE_SCANNER)) {
+		return 1;
+	}
+
+	return 0;
+}
+
 unsigned Player::shipRange(void) const {
 	if (knowsTechnology(TECH_THORIUM_FUEL_CELLS)) {
 		return UNLIMITED_RANGE;
@@ -2109,8 +2168,9 @@ void Star::validate(void) const {
 
 Ship::Ship(void) {
 	owner = 0;
-	status = 0;
-	star = 0;
+	// Unused ship slots must be marked as destroyed
+	status = ShipState::Destroyed;
+	star = -1;
 	x = 0;
 	y = 0;
 	groupHasNavigator = 0;
@@ -2121,7 +2181,7 @@ Ship::Ship(void) {
 	computerDamage = 0;
 	crewLevel = 0;
 	crewExp = 0;
-	officer = 0;
+	officer = -1;
 	memset(damagedSpecials, 0, (MAX_SHIP_SPECIALS + 7) / 8);
 	armorDamage = 0;
 	structureDamage = 0;
@@ -2310,7 +2370,9 @@ void Ship::validate(void) const {
 	}
 }
 
-GameState::GameState(void) : _rawData(NULL), _rawSize(0) {
+GameState::GameState(void) : _rawData(NULL), _rawSize(0), _starSystemCount(0),
+	_colonyCount(0), _planetCount(0), _playerCount(0), _shipCount(0) {
+
 	_firstMovingFleet.insert_before(&_lastMovingFleet);
 }
 
@@ -2462,6 +2524,107 @@ unsigned GameState::travelTime(int x1, int y1, int x2, int y2,
 	}
 
 	return MAX(1, (int)ceil(dist / (PARSEC_SIZE * warpSpeed)));
+}
+
+int GameState::isFleetVisible(const Fleet *flt, int player_id) const {
+	unsigned i, range, bonus = 0;
+	int hidden = 1;
+	const Player *pptr;
+
+	if (player_id < 0 || player_id >= _playerCount) {
+		return 0;
+	}
+
+	pptr = _players + player_id;
+
+	if (flt->getOwner() == player_id || pptr->traits[TRAIT_OMNISCIENCE]) {
+		return 1;
+	}
+
+	// The most visible ship reveals the whole fleet
+	for (i = 0; i < flt->shipCount(); i++) {
+		const Ship *sptr = flt->getShip(i);
+
+		if (sptr->owner < _playerCount &&
+			_players[sptr->owner].traits[TRAIT_STEALTHY_SHIPS]) {
+			continue;
+		}
+
+		if (sptr->design.hasSpecial(SPEC_STEALTH_FIELD) ||
+			sptr->design.hasSpecial(SPEC_CLOAKING_DEVICE) ||
+			sptr->design.hasSpecial(SPEC_PHASING_CLOAK)) {
+			continue;
+		}
+
+		hidden = 0;
+
+		if (flt->getStatus() == ShipState::InTransit) {
+			bonus = MAX(bonus, sptr->design.size + 1U);
+		}
+	}
+
+	range = pptr->scannerRange() + bonus;
+
+	for (i = 0; i < _colonyCount; i++) {
+		const Colony *cptr = _colonies + i;
+		const Star *star;
+		unsigned base = 0;
+
+		if (cptr->planet < 0 || cptr->owner != player_id) {
+			continue;
+		}
+
+		if (cptr->buildings[BUILDING_STAR_FORTRESS]) {
+			base = 6;
+		} else if (cptr->buildings[BUILDING_BATTLESTATION]) {
+			base = 4;
+		} else if (cptr->buildings[BUILDING_STAR_BASE]) {
+			base = 2;
+		}
+
+		star = _starSystems + _planets[cptr->planet].star;
+
+		// Hidden fleets can still be seen by locals
+		if (hypot(star->x - flt->getX(), star->y - flt->getY()) <=
+			(hidden ? 0 : (range + base) * PARSEC_SIZE)) {
+			return 1;
+		}
+	}
+
+	for (i = 0; i < _shipCount; i++) {
+		const Ship *sptr = _ships + i;
+		unsigned base = 0;
+
+		if (sptr->owner != player_id || (sptr->status !=
+			ShipState::InOrbit && sptr->status !=
+			ShipState::InTransit && sptr->status !=
+			ShipState::LeavingOrbit)) {
+			continue;
+		}
+
+		if (sptr->design.hasSpecial(SPEC_BATTLE_SCANNER)) {
+			base = 2;
+		}
+
+		if (hypot(sptr->x - flt->getX(), sptr->y - flt->getY()) <=
+			(hidden ? 0 : (range + base) * PARSEC_SIZE)) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+Fleet *GameState::firstVisibleFleet(const BilistNode<Fleet> *node,
+	int player_id) const {
+
+	for (; node; node = node->next()) {
+		if (node->data && isFleetVisible(node->data, player_id)) {
+			return node->data;
+		}
+	}
+
+	return NULL;
 }
 
 int GameState::isStarInRange(unsigned star_id, unsigned player_id) const {
@@ -2674,6 +2837,7 @@ unsigned GameState::nextTurn(void) {
 	processColonies();
 	moveShips();
 	rebuildFleets();
+	allocateSlots();
 	_gameConfig.stardate++;
 	return ret;
 }
@@ -2709,6 +2873,8 @@ void GameState::load(SeekableReadStream &stream) {
 
 	// FIXME: get rid of seeks
 	_gameConfig.load(stream);
+	stream.seek(SETTINGS_OFFSET, SEEK_SET);
+	_settings.load(stream);
 	stream.seek(0x31be4, SEEK_SET);
 	_galaxy.load(stream);
 	stream.seek(COLONY_COUNT_OFFSET, SEEK_SET);
@@ -2760,6 +2926,8 @@ void GameState::save(WriteStream &output) const {
 	MemoryPatchStream stream(_rawData, _rawSize);
 
 	_gameConfig.save(stream);
+	stream.seek(SETTINGS_OFFSET, SEEK_SET);
+	_settings.save(stream);
 	stream.seek(0x31be4, SEEK_SET);
 	_galaxy.save(stream);
 	stream.seek(COLONY_COUNT_OFFSET, SEEK_SET);
@@ -2844,6 +3012,8 @@ void GameState::load(const char *filename) {
 
 void GameState::validate(void) const {
 	int i, j, tmp;
+
+	_settings.validate();
 
 	if (_colonyCount > MAX_COLONIES) {
 		throw std::out_of_range("Invalid colony count");

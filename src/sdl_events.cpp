@@ -57,6 +57,8 @@ void main_loop(void) {
 	GuiView *view, *prev_view = NULL;
 	int mouseX = 0, mouseY = 0;
 
+	SDL_StartTextInput();
+
 	while (!gui_stack->is_empty()) {
 		view = gui_stack->top();
 
@@ -119,6 +121,11 @@ void main_loop(void) {
 				break;
 
 			case SDL_KEYDOWN:
+				if (ev.key.keysym.sym == SDLK_BACKSPACE) {
+					view->handleKey(GUIKEY_BACKSPACE);
+					break;
+				}
+
 				if (ev.key.repeat) {
 					break;
 				}
@@ -127,8 +134,17 @@ void main_loop(void) {
 					(ev.key.keysym.sym == SDLK_RETURN &&
 					(ev.key.keysym.mod & KMOD_ALT))) {
 					gameScreen->toggleFullscreen();
+				} else if (ev.key.keysym.sym == SDLK_RETURN ||
+					ev.key.keysym.sym == SDLK_KP_ENTER) {
+					view->handleKey(GUIKEY_ENTER);
+				} else if (ev.key.keysym.sym == SDLK_ESCAPE) {
+					view->handleKey(GUIKEY_ESCAPE);
 				}
 
+				break;
+
+			case SDL_TEXTINPUT:
+				view->handleText(ev.text.text);
 				break;
 
 			case SDL_WINDOWEVENT:

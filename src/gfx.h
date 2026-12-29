@@ -215,7 +215,12 @@
 
 #define FONT_COLOR_TECH_DIFF 156
 
-#define FONT_COLOR_MAX 157
+#define FONT_COLOR_SETUP_VALUE 157
+#define FONT_COLOR_SETUP_TRAITS 158
+#define FONT_COLOR_NAME_TITLE 159
+#define FONT_COLOR_NAME_INPUT 160
+
+#define FONT_COLOR_MAX 161
 
 #define RGB(x) (((x) >> 16) & 0xff), (((x) >> 8) & 0xff), ((x) & 0xff)
 #define SRGB(x) 0xff, RGB(x)

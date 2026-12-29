@@ -1253,6 +1253,10 @@ int isHyperTopic(unsigned topic) {
 	return topic >= TOPIC_HYPER_BIOLOGY;
 }
 
+unsigned firstResearchTopic(unsigned area) {
+	return techtree[area][0];
+}
+
 int nextResearchTopic(unsigned topic) {
 	unsigned i, j;
 

@@ -28,6 +28,11 @@
 #define ASSET_TEXTBOX_FOOTER 2
 #define ASSET_TEXTBOX_BUTTON 3
 
+#define NAME_ARCHIVE "inbox.lbx"
+#define ASSET_NAME_BACKGROUND 0
+#define ASSET_NAME_ACCEPT 1
+#define NAME_INPUT_WIDTH 205
+
 #define CONFIRMATION_ARCHIVE "confirm.lbx"
 #define ASSET_CONFIRM_BACKGROUND 0
 #define ASSET_CONFIRM_YES_BUTTON 1
@@ -236,6 +241,135 @@ void ConfirmationWindow::redraw(unsigned curtick) {
 	_bg->draw(_x, _y);
 	_text.redraw(_x + CONFIRM_TEXT_X, _y + CONFIRM_TEXT_Y + offset,
 		curtick);
+	redrawWidgets(_x, _y, curtick);
+}
+
+NameWindow::NameWindow(GuiView *parent, const char *title, const char *text,
+	size_t maxLength) : GuiWindow(parent, WINDOW_MODAL), _title(NULL),
+	_text(NULL), _default(NULL), _maxLength(maxLength), _replace(1) {
+
+	Widget *w;
+	const uint8_t *pal;
+
+	_bg = gameAssets->getImage(NAME_ARCHIVE, ASSET_NAME_BACKGROUND);
+	pal = _bg->palette();
+	_width = _bg->width();
+	_height = _bg->height();
+	_x = (SCREEN_WIDTH - _width) / 2;
+	_y = (SCREEN_HEIGHT - _height) / 2;
+
+	w = createWidget(96, 100, 98, 28);
+	w->setClickSprite(MBUTTON_LEFT, NAME_ARCHIVE, ASSET_NAME_ACCEPT, pal,
+		1);
+	w->setMouseUpCallback(MBUTTON_LEFT,
+		GuiMethod(*this, &NameWindow::accept));
+
+	_text = new char[_maxLength + 1];
+	snprintf(_text, _maxLength + 1, "%s", text);
+
+	try {
+		_title = copystr(title);
+		_default = copystr(_text);
+	} catch (...) {
+		delete[] _title;
+		delete[] _text;
+		throw;
+	}
+}
+
+NameWindow::~NameWindow(void) {
+	delete[] _title;
+	delete[] _text;
+	delete[] _default;
+}
+
+const char *NameWindow::text(void) const {
+	return *_text ? _text : _default;
+}
+
+void NameWindow::setPosition(int x, int y) {
+	_x = x;
+	_y = y;
+}
+
+void NameWindow::setAcceptCallback(const GuiCallback &callback) {
+	_onAccept = callback;
+}
+
+void NameWindow::accept(int x, int y, int arg) {
+	_onAccept(x, y);
+	close(x, y, arg);
+}
+
+void NameWindow::handleKey(unsigned key) {
+	size_t len = strlen(_text);
+
+	switch (key) {
+	case GUIKEY_ENTER:
+		accept();
+		break;
+
+	case GUIKEY_ESCAPE:
+		close();
+		break;
+
+	case GUIKEY_BACKSPACE:
+		_replace = 0;
+
+		if (len) {
+			_text[len - 1] = '\0';
+		}
+
+		break;
+	}
+}
+
+void NameWindow::handleText(const char *text) {
+	size_t len;
+	Font *fnt = gameFonts->getFont(FONTSIZE_MEDIUM);
+
+	for (; *text; text++) {
+		// The game fonts support only ASCII letters
+		if (*text < ' ' || *text > 'z' || *text == '^') {
+			continue;
+		}
+
+		if (_replace) {
+			*_text = '\0';
+			_replace = 0;
+		}
+
+		len = strlen(_text);
+
+		if (len >= _maxLength || (!len && *text == ' ')) {
+			continue;
+		}
+
+		_text[len] = *text;
+		_text[len + 1] = '\0';
+
+		if (fnt->textWidth(_text, 2) > NAME_INPUT_WIDTH) {
+			_text[len] = '\0';
+		}
+	}
+}
+
+void NameWindow::redraw(unsigned curtick) {
+	Font *fnt;
+	int x;
+
+	_bg->draw(_x, _y);
+	fnt = gameFonts->getFont(FONTSIZE_BIG);
+	fnt->centerText(_x + _width / 2 - 1, _y + 22, FONT_COLOR_NAME_TITLE,
+		_title, OUTLINE_NONE, 2);
+	fnt = gameFonts->getFont(FONTSIZE_MEDIUM);
+	x = fnt->renderText(_x + 44, _y + 61, FONT_COLOR_NAME_INPUT, _text,
+		OUTLINE_NONE, 2);
+
+	if (!_replace && (curtick / 500) % 2 == 0) {
+		fnt->renderText(x, _y + 61, FONT_COLOR_NAME_INPUT, "_");
+	}
+
 	redrawWidgets(_x, _y, curtick);
 }
 

@@ -27,6 +27,7 @@
 #include "guimisc.h"
 #include "galaxy.h"
 #include "lang.h"
+#include "setup.h"
 #include "mainmenu.h"
 
 #define MENU_ARCHIVE "mainmenu.lbx"
@@ -309,8 +310,7 @@ void MainMenuView::clickLoad(int x, int y, int arg) {
 }
 
 void MainMenuView::clickNew(int x, int y, int arg) {
-	new MessageBoxWindow(this,
-		"Not implemented yet. You can load a savefile from the original game.");
+	gui_stack->push(new NewGameView);
 }
 
 void MainMenuView::clickMultiplayer(int x, int y, int arg) STUB(this)
@@ -324,7 +324,7 @@ void MainMenuView::clickQuit(int x, int y, int arg) {
 LoadGameWindow::LoadGameWindow(GuiView *parent, int quickload,
 	GameState *savegame) :
 	GuiWindow(parent, WINDOW_MODAL), _quickload(quickload), _selected(-1),
-	_saveFiles(NULL), _saveGame(savegame) {
+	_saveFiles(NULL), _saveGame(savegame), _nameWindow(NULL) {
 
 	ImageAsset tmp;
 	const uint8_t *pal;
@@ -489,17 +489,16 @@ void LoadGameWindow::handleSave(int x, int y, int arg) {
 	}
 
 	if (!_saveFiles[_selected].filename) {
-		writeSave(x, y, arg);
+		askName(x, y, arg);
 		return;
 	}
 
 	w = new ConfirmationWindow(_parent, "Overwrite this saved game?");
-	w->setYesCallback(GuiMethod(*this, &LoadGameWindow::writeSave));
+	w->setYesCallback(GuiMethod(*this, &LoadGameWindow::askName));
 }
 
-void LoadGameWindow::writeSave(int x, int y, int arg) {
+void LoadGameWindow::askName(int x, int y, int arg) {
 	int i;
-	char *path = NULL;
 	const char *name = "Saved game";
 	unsigned stardate = _saveGame->_gameConfig.stardate;
 	StringBuffer buf;
@@ -511,9 +510,19 @@ void LoadGameWindow::writeSave(int x, int y, int arg) {
 		}
 	}
 
-	// FIXME: Let the player type savegame name
+	buf.printf("%s %u.%u", name, stardate / 10, stardate % 10);
+	_nameWindow = new NameWindow(_parent, "Enter Saved Game Name",
+		buf.c_str(), SAVE_GAME_NAME_SIZE - 1);
+	_nameWindow->setAcceptCallback(GuiMethod(*this,
+		&LoadGameWindow::writeSave));
+}
+
+void LoadGameWindow::writeSave(int x, int y, int arg) {
+	char *path = NULL;
+	StringBuffer buf;
+
 	snprintf(_saveGame->_gameConfig.saveGameName, SAVE_GAME_NAME_SIZE,
-		"%s %u.%u", name, stardate / 10, stardate % 10);
+		"%s", _nameWindow->text());
 
 	try {
 		if (_saveFiles[_selected].filename) {

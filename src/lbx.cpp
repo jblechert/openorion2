@@ -106,6 +106,10 @@ static MemoryReadStream *loadLBXAsset(const char *filename,
 	return ret;
 }
 
+MemoryReadStream *loadRawAsset(const char *filename, unsigned asset_id) {
+	return loadLBXAsset(filename, asset_id);
+}
+
 HelpText::HelpText(void) : title(NULL), text(NULL), archive(NULL), asset_id(0),
 	frame(0), section(0), nextParagraph(0) {
 
@@ -701,6 +705,10 @@ const char *TextManager::homeworlds(unsigned str_id) const {
 
 const char *TextManager::starname(unsigned str_id) const {
 	return _starname[str_id];
+}
+
+unsigned TextManager::starnameCount(void) const {
+	return _starname.size;
 }
 
 const char *TextManager::estrings(unsigned str_id) const {

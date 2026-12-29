@@ -188,6 +188,7 @@ public:
 	const char *shipname(unsigned str_id) const;
 	const char *homeworlds(unsigned str_id) const;
 	const char *starname(unsigned str_id) const;
+	unsigned starnameCount(void) const;
 	const char *estrings(unsigned str_id) const;
 	const char *hstrings(unsigned str_id) const;
 	const char *raceTraits(unsigned str_id) const;
@@ -406,6 +407,9 @@ void AssetManager::CacheEntry<C>::release(void) {
 		data = NULL;
 	}
 }
+
+// Load unprocessed asset data, delete the stream after use
+MemoryReadStream *loadRawAsset(const char *filename, unsigned asset_id);
 
 extern AssetManager *gameAssets;
 extern TextManager *gameLang;

@@ -70,6 +70,33 @@ public:
 	void redraw(unsigned curtick);
 };
 
+// Ask the player to type a name
+class NameWindow : public GuiWindow {
+private:
+	ImageAsset _bg;
+	GuiCallback _onAccept;
+	char *_title, *_text, *_default;
+	size_t _maxLength;
+	int _replace;	// the first typed character replaces default text
+
+public:
+	// Text can be up to maxLength characters long. Default text will be
+	// used when the player leaves the name empty.
+	NameWindow(GuiView *parent, const char *title, const char *text,
+		size_t maxLength);
+	~NameWindow(void);
+
+	const char *text(void) const;
+	void setPosition(int x, int y);
+	void setAcceptCallback(const GuiCallback &callback);
+
+	void accept(int x = 0, int y = 0, int arg = 0);
+
+	void handleKey(unsigned key);
+	void handleText(const char *text);
+	void redraw(unsigned curtick);
+};
+
 class ErrorWindow : public GuiWindow {
 private:
 	ImageAsset _bg;

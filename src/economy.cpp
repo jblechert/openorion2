@@ -125,6 +125,16 @@ static const uint8_t climateMaintenance[PLANET_CLIMATE_COUNT] = {
 
 static const uint8_t roboticFactoryOutput[] = {5, 8, 10, 15, 20};
 
+// Output bonus of computer players by difficulty in quarters per colonist
+static const int aiOutputBonus[DIFFICULTY_COUNT] = {-2, 0, 2, 4, 8};
+static const int aiMoneyBonus[DIFFICULTY_COUNT] = {0, 0, 25, 50, 75};
+
+// Extra food per farmer in half-units. Aquatic races see ocean and terran
+// planets as gaia and tundra as swamp.
+static const int aquaticFoodBonus[PLANET_CLIMATE_COUNT] = {
+	0, 0, 0, 0, 2, 2, 0, 0, 2, 0
+};
+
 // Percent bonuses indexed by government type
 static const int8_t governmentMoney[] = {0, 0, 0, 0, 50, 75, 0, 0};
 static const int8_t governmentScience[] = {-50, -50, 0, 0, 50, 75, 0, 0};
@@ -253,6 +263,17 @@ int GameState::colonyMorale(unsigned colony_id) const {
 	return ret;
 }
 
+// Apply percent modifier and the output bonus of computer players. The bonus is
+// given in quarters per colonist.
+static int adjustOutput(int value, int percent, int ai_bonus) {
+	if (!ai_bonus && percent > -100) {
+		return value + percentBonus(value, percent);
+	}
+
+	value = value * (100 + percent) + 25 * ai_bonus;
+	return value > 0 ? (value + 50) / 100 : 0;
+}
+
 // Update everything that depends only on the colony itself
 void GameState::updateColony(unsigned colony_id) {
 	Colony *cptr = _colonies + colony_id;
@@ -263,7 +284,7 @@ void GameState::updateColony(unsigned colony_id) {
 	unsigned counts[3] = {0};
 	int isAI = pptr->objective != OBJECTIVE_HUMAN;
 	int percent, food = 0, industry = 0, research = 0, money, flat;
-	int pollution, consumption, cyborgs = 0, eaters = 0;
+	int bonus, pollution, consumption, cyborgs = 0, eaters = 0;
 
 	if (cptr->is_outpost) {
 		cptr->morale = 0;
@@ -339,6 +360,8 @@ void GameState::updateColony(unsigned colony_id) {
 		case FARMER:
 			food += cptr->food_per_farmer;
 			food += race ? race->traits[TRAIT_FARMING] : 0;
+			food += race && race->traits[TRAIT_AQUATIC] ?
+				aquaticFoodBonus[cptr->climate] : 0;
 			food += col->race == NATIVE ? 4 : 0;
 			food += col->race == ANDROID ? 6 : 0;
 			break;
@@ -361,7 +384,8 @@ void GameState::updateColony(unsigned colony_id) {
 	cptr->industry_consumption = (cyborgs + 1) / 2;
 	money = cptr->population;
 	money += percentBonus(money * pptr->traits[TRAIT_MONEY], 50);
-	money += isAI ? (cptr->population + 1) / 2 : 0;
+	money += isAI ? (cptr->population *
+		aiMoneyBonus[_settings.difficulty] + 50) / 100 : 0;
 	money += percentBonus(money, percent + governmentMoney[gov] +
 		(bld[BUILDING_SPACEPORT] ? 50 : 0) +
 		(bld[BUILDING_STOCK_EXCHANGE] ? 100 : 0) +
@@ -378,20 +402,13 @@ void GameState::updateColony(unsigned colony_id) {
 		percent += pptr->gravityPenalty(planet->gravity);
 	}
 
-	food = MAX(0, food + percentBonus(food, percent +
-		governmentIndustry[gov]));
-	industry = MAX(0, industry + percentBonus(industry, percent +
-		governmentIndustry[gov]));
-	research = MAX(0, research + percentBonus(research, percent +
-		governmentScience[gov]));
-
-	// FIXME: This matches average difficulty, other levels were not
-	// analyzed yet
-	if (isAI) {
-		food += counts[FARMER];
-		industry += counts[WORKER];
-		research += counts[SCIENTIST];
-	}
+	bonus = isAI ? aiOutputBonus[_settings.difficulty] : 0;
+	food = adjustOutput(food, percent + governmentIndustry[gov],
+		bonus * counts[FARMER]);
+	industry = adjustOutput(industry, percent + governmentIndustry[gov],
+		bonus * counts[WORKER]);
+	research = adjustOutput(research, percent + governmentScience[gov],
+		bonus * counts[SCIENTIST]);
 
 	cptr->total_food = (food + 1) / 2;
 	cptr->total_food += bld[BUILDING_HYDROPONIC_FARM] ? 2 : 0;
@@ -490,10 +507,9 @@ void GameState::updateGrowth(unsigned colony_id, int food_shortage) {
 				percent += 40 * cptr->net_industry / pop;
 			}
 
-			// FIXME: AI bonus was observed on average difficulty
 			percent += _players[cptr->owner].objective !=
-				OBJECTIVE_HUMAN ? 3 : 0;
-			growth += growth * percent / 100;
+				OBJECTIVE_HUMAN ? _settings.difficulty : 0;
+			growth = growth * (100 + percent) / 100;
 			growth += cptr->buildings[BUILDING_CLONING_CENTER] ?
 				100 : 0;
 		} else if (pop > max_pop) {
@@ -1278,6 +1294,63 @@ void GameState::processGrowth(unsigned colony_id) {
 		// The last colonist never dies
 		cptr->race_population[race] = MIN(MAX(progress, 0),
 			POPULATION_UNIT - 1);
+	}
+}
+
+// The original game takes new colonies only from slots reserved for the owner.
+// Reserve one slot for each planet which can be colonized in the next turn.
+void GameState::allocateSlots(void) {
+	unsigned i, j, count, slot, counts[MAX_PLAYERS] = {0};
+	uint8_t targets[MAX_STARS];
+	const Ship *ship;
+	const Planet *planet;
+
+	for (i = 0; i < _playerCount; i++) {
+		memset(targets, 0, sizeof(targets));
+
+		for (j = 0, ship = _ships; j < _shipCount; j++, ship++) {
+			if (ship->owner != i || ship->star >= _starSystemCount
+				|| (ship->design.type != ShipType::COLONY_SHIP &&
+				ship->design.type != ShipType::OUTPOST_SHIP)) {
+				continue;
+			}
+
+			if (ship->status == ShipState::InOrbit ||
+				(ship->status == ShipState::InTransit &&
+				ship->eta <= 1)) {
+				targets[ship->star] = 1;
+			}
+		}
+
+		for (j = 0, planet = _planets; j < _planetCount;
+			j++, planet++) {
+			counts[i] += targets[planet->star] &&
+				planet->colony < 0;
+		}
+	}
+
+	for (i = 0; i < MAX_COLONIES; i++) {
+		_colonies[i].allocatedTo = -1;
+	}
+
+	for (slot = 0, count = 1; count;) {
+		for (i = 0, count = 0; i < _playerCount; i++) {
+			if (!counts[i]) {
+				continue;
+			}
+
+			while (slot < MAX_COLONIES &&
+				_colonies[slot].planet >= 0) {
+				slot++;
+			}
+
+			if (slot >= MAX_COLONIES) {
+				return;
+			}
+
+			_colonies[slot++].allocatedTo = i;
+			count += --counts[i];
+		}
 	}
 }
 

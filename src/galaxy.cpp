@@ -22,6 +22,7 @@
 #include "screen.h"
 #include "guimisc.h"
 #include "mainmenu.h"
+#include "setup.h"
 #include "lang.h"
 #include "ships.h"
 #include "officer.h"
@@ -570,6 +571,7 @@ void GalaxyMinimapWidget::findObject(unsigned x, unsigned y, int *rstar,
 	Fleet **rfleet, SelectionFilter fleetFilter) {
 
 	unsigned i, px, py;
+	Fleet *flt;
 	const BilistNode<Fleet> *fnode;
 
 	*rstar = -1;
@@ -577,7 +579,8 @@ void GalaxyMinimapWidget::findObject(unsigned x, unsigned y, int *rstar,
 	fnode = _game->getMovingFleets();
 
 	for (; fnode; fnode = fnode->next()) {
-		if (!fnode->data) {
+		if (!fnode->data || !_game->isFleetVisible(fnode->data,
+			_activePlayer)) {
 			continue;
 		}
 
@@ -590,21 +593,19 @@ void GalaxyMinimapWidget::findObject(unsigned x, unsigned y, int *rstar,
 	for (i = 0; i < _game->_starSystemCount; i++) {
 		const Star *ptr = _game->_starSystems + i;
 
-		fnode = ptr->getOrbitingFleets();
+		flt = _game->firstVisibleFleet(ptr->getOrbitingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data && touchesFleet(x, y,
-			fnode->data, fleetFilter)) {
-
-			*rfleet = fnode->data;
+		if (flt && touchesFleet(x, y, flt, fleetFilter)) {
+			*rfleet = flt;
 			return;
 		}
 
-		fnode = ptr->getLeavingFleets();
+		flt = _game->firstVisibleFleet(ptr->getLeavingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data && touchesFleet(x, y,
-			fnode->data, fleetFilter)) {
-
-			*rfleet = fnode->data;
+		if (flt && touchesFleet(x, y, flt, fleetFilter)) {
+			*rfleet = flt;
 			return;
 		}
 
@@ -772,6 +773,7 @@ void GalaxyMinimapWidget::handleMouseUp(int x, int y, unsigned button) {
 
 void GalaxyMinimapWidget::redraw(int x, int y, unsigned curtick) {
 	unsigned i;
+	const Fleet *flt;
 	const BilistNode<Fleet> *fnode;
 
 	if (isHidden()) {
@@ -788,21 +790,24 @@ void GalaxyMinimapWidget::redraw(int x, int y, unsigned curtick) {
 		drawStar(x, y, ptr, curtick);
 
 		// FIXME: draw draw up to 3 fleets from both groups
-		fnode = ptr->getOrbitingFleets();
+		flt = _game->firstVisibleFleet(ptr->getOrbitingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data) {
-			drawFleet(x, y, fnode->data, curtick);
+		if (flt) {
+			drawFleet(x, y, flt, curtick);
 		}
 
-		fnode = ptr->getLeavingFleets();
+		flt = _game->firstVisibleFleet(ptr->getLeavingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data) {
-			drawFleet(x, y, fnode->data, curtick);
+		if (flt) {
+			drawFleet(x, y, flt, curtick);
 		}
 	}
 
 	for (fnode = _game->getMovingFleets(); fnode; fnode = fnode->next()) {
-		if (!fnode->data) {
+		if (!fnode->data || !_game->isFleetVisible(fnode->data,
+			_activePlayer)) {
 			continue;
 		}
 
@@ -1521,7 +1526,8 @@ void StarSystemWindow::redraw(unsigned curtick) {
 GalaxyView::GalaxyView(GameState *game) : _game(game), _zoom(0),
 	_maxZoom(0), _spriteZoom(0), _startTick(0), _selTick(0), _zoomX(0),
 	_zoomY(0), _mapScale(1), _panX(0), _panY(0), _panning(0), _curStar(-1),
-	_activePlayer(-1), _curFleet(NULL), _orderFleet(NULL) {
+	_activePlayer(-1), _curFleet(NULL), _orderFleet(NULL),
+	_nameWindow(NULL) {
 
 	uint8_t tpal[PALSIZE];
 	const uint8_t *pal;
@@ -1868,6 +1874,34 @@ int GalaxyView::touchesFleet(unsigned x, unsigned y, const Fleet *f) const {
 	return isInRect(x, y, fx, fy, img->width(), img->height());
 }
 
+void GalaxyView::nameHomeStar(void) {
+	unsigned i, star;
+	const Colony *cptr;
+
+	for (i = 0; i < _game->_colonyCount; i++) {
+		cptr = _game->_colonies + i;
+
+		if (cptr->planet < 0 || _game->_players[cptr->owner].objective
+			!= OBJECTIVE_HUMAN) {
+			continue;
+		}
+
+		star = _game->_planets[cptr->planet].star;
+		_nameWindow = new NameWindow(this, "Enter Home Star Name",
+			_game->_starSystems[star].name, STARS_NAME_SIZE - 1);
+		_nameWindow->setPosition(131, 146);
+		_nameWindow->setAcceptCallback(GuiMethod(*this,
+			&GalaxyView::setHomeStarName, star));
+		return;
+	}
+}
+
+void GalaxyView::setHomeStarName(int x, int y, int star) {
+	snprintf(_game->_starSystems[star].name, STARS_NAME_SIZE, "%s",
+		_nameWindow->text());
+	_nameWindow = NULL;
+}
+
 void GalaxyView::selectPlayer(void) {
 	unsigned i, humans;
 	int last_human = -1;
@@ -1921,6 +1955,7 @@ void GalaxyView::findObject(unsigned x, unsigned y, int *rstar,
 	unsigned i;
 	int sx, sy;
 	const Image *img;
+	Fleet *flt;
 	const BilistNode<Fleet> *fnode;
 
 	// Convert screen coordinates to map layer coordinates
@@ -1931,7 +1966,8 @@ void GalaxyView::findObject(unsigned x, unsigned y, int *rstar,
 	fnode = _game->getMovingFleets();
 
 	for (; fnode; fnode = fnode->next()) {
-		if (!fnode->data) {
+		if (!fnode->data || !_game->isFleetVisible(fnode->data,
+			_activePlayer)) {
 			continue;
 		}
 
@@ -1944,21 +1980,19 @@ void GalaxyView::findObject(unsigned x, unsigned y, int *rstar,
 	for (i = 0; i < _game->_starSystemCount; i++) {
 		const Star *ptr = _game->_starSystems + i;
 
-		fnode = ptr->getOrbitingFleets();
+		flt = _game->firstVisibleFleet(ptr->getOrbitingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data && touchesFleet(x, y,
-			fnode->data)) {
-
-			*rfleet = fnode->data;
+		if (flt && touchesFleet(x, y, flt)) {
+			*rfleet = flt;
 			return;
 		}
 
-		fnode = ptr->getLeavingFleets();
+		flt = _game->firstVisibleFleet(ptr->getLeavingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data && touchesFleet(x, y,
-			fnode->data)) {
-
-			*rfleet = fnode->data;
+		if (flt && touchesFleet(x, y, flt)) {
+			*rfleet = flt;
 			return;
 		}
 
@@ -2324,6 +2358,7 @@ void GalaxyView::redrawMap(unsigned curtick) {
 	int x, y;
 	const Image *img;
 	Font *fnt;
+	const Fleet *flt;
 	BilistNode<Fleet> *fnode;
 	unsigned font_sizes[] = {FONTSIZE_MEDIUM, FONTSIZE_SMALL,
 		FONTSIZE_SMALL, FONTSIZE_SMALLER};
@@ -2357,6 +2392,13 @@ void GalaxyView::redrawMap(unsigned curtick) {
 		}
 
 		s2 = _game->_starSystems + s1->wormhole;
+
+		// Wormholes are discovered by visiting either end
+		if (_activePlayer < 0 || !((s1->visited | s2->visited) &
+			(1 << _activePlayer))) {
+			continue;
+		}
+
 		gameScreen->drawLine(transformX(s1->x), transformY(s1->y),
 			transformX(s2->x), transformY(s2->y), 36, 36, 40);
 	}
@@ -2382,21 +2424,24 @@ void GalaxyView::redrawMap(unsigned curtick) {
 
 
 		// TODO: Draw up to 3 fleets from both groups
-		fnode = ptr->getOrbitingFleets();
+		flt = _game->firstVisibleFleet(ptr->getOrbitingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data) {
-			drawFleet(fnode->data, curtick);
+		if (flt) {
+			drawFleet(flt, curtick);
 		}
 
-		fnode = ptr->getLeavingFleets();
+		flt = _game->firstVisibleFleet(ptr->getLeavingFleets(),
+			_activePlayer);
 
-		if (fnode && fnode->data) {
-			drawFleet(fnode->data, curtick);
+		if (flt) {
+			drawFleet(flt, curtick);
 		}
 	}
 
 	for (fnode = _game->getMovingFleets(); fnode; fnode = fnode->next()) {
-		if (!fnode->data) {
+		if (!fnode->data || !_game->isFleetVisible(fnode->data,
+			_activePlayer)) {
 			continue;
 		}
 
@@ -3187,14 +3232,14 @@ void PlanetsListView::changeFilter(int x, int y, int arg) {
 					continue;
 				}
 
-				if (node->data->getOwner() != _activePlayer) {
+				if (node->data->getOwner() != _activePlayer &&
+					_game->isFleetVisible(node->data,
+					_activePlayer)) {
 					break;
 				}
 			}
 
 			// Hostile fleet orbiting star
-			// FIXME: ignore hidden fleets (known but unvisited
-			// star)
 			if (node) {
 				continue;
 			}
@@ -3347,7 +3392,9 @@ void MainMenuWindow::initWidgets(const uint8_t *pal) {
 		HELP_GAMEMENU_RETURN));
 }
 
-void MainMenuWindow::newGame(int x, int y, int arg) STUB(_parent)
+void MainMenuWindow::newGame(int x, int y, int arg) {
+	gui_stack->push(new NewGameView);
+}
 
 void MainMenuWindow::quitGame(int x, int y, int arg) {
 	_parent->close();

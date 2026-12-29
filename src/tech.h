@@ -197,5 +197,6 @@ int isHyperTopic(unsigned topic);
 // Find research area of given topic and the topic which follows it.
 // Hyper-advanced topics follow themselves. Returns -1 for unknown topic.
 int nextResearchTopic(unsigned topic);
+unsigned firstResearchTopic(unsigned area);
 
 #endif

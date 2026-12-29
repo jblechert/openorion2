@@ -413,6 +413,13 @@ public:
 	void handleMouseUp(int x, int y, unsigned button);
 };
 
+// Special keys passed to views and windows, see handleKey()
+enum GuiKey {
+	GUIKEY_ENTER,
+	GUIKEY_ESCAPE,
+	GUIKEY_BACKSPACE
+};
+
 class GuiView;
 
 class GuiWindow : public WidgetContainer {
@@ -440,6 +447,9 @@ public:
 	void handleMouseUp(int x, int y, unsigned button);
 	virtual void handleMouseOver(int x, int y, unsigned buttons);
 	virtual void handleMouseOut(int x, int y, unsigned buttons);
+
+	virtual void handleKey(unsigned key);
+	virtual void handleText(const char *text);
 
 	void redraw(int x, int y, unsigned curtick);
 	virtual void redraw(unsigned curtick) = 0;
@@ -485,6 +495,11 @@ public:
 
 	// Positive delta = scrolling up
 	virtual void handleMouseWheel(int x, int y, int delta);
+
+	// Keyboard input always belongs to the top window (if any).
+	// Returns non-zero if a window has received the input.
+	virtual int handleKey(unsigned key);
+	virtual int handleText(const char *text);
 
 	void redraw(int x, int y, unsigned curtick);
 	virtual void redraw(unsigned curtick) = 0;

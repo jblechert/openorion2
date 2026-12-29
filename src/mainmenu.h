@@ -24,6 +24,7 @@
 #include "lbx.h"
 #include "gui.h"
 #include "gamestate.h"
+#include "guimisc.h"
 
 #define SAVEGAME_SLOTS 10
 
@@ -63,6 +64,7 @@ private:
 	int _quickload, _selected;
 	SaveGameInfo *_saveFiles;
 	GameState *_saveGame;	// not NULL = save instead of loading
+	NameWindow *_nameWindow;
 
 	void initWidgets(const uint8_t *palette);
 
@@ -81,6 +83,7 @@ public:
 	void selectSlot(int x, int y, int slot);
 	void handleLoad(int x = 0, int y = 0, int arg = 0);
 	void handleSave(int x = 0, int y = 0, int arg = 0);
+	void askName(int x, int y, int arg);
 	void writeSave(int x, int y, int arg);
 };
 

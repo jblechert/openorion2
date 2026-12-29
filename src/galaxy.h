@@ -22,6 +22,7 @@
 
 #include "gui.h"
 #include "gamestate.h"
+#include "guimisc.h"
 
 #define GALAXY_ARCHIVE "buffer0.lbx"
 #define ASSET_GALAXY_GUI 0
@@ -208,6 +209,7 @@ private:
 	double _mapScale;	// map layer pixels per logical screen pixel
 	int _panX, _panY, _panning;
 	int _curStar, _activePlayer;
+	NameWindow *_nameWindow;
 	Fleet *_curFleet;
 	Fleet *_orderFleet;	// fleet waiting for movement orders
 
@@ -254,6 +256,10 @@ public:
 	~GalaxyView(void);
 
 	void open(void);
+
+	// Let the player choose name of the home star in a new game
+	void nameHomeStar(void);
+	void setHomeStarName(int x, int y, int star);
 
 	void handleMouseMove(int x, int y, unsigned buttons);
 	void handleMouseWheel(int x, int y, int delta);

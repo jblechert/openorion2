@@ -264,6 +264,14 @@ static const uint8_t font_palettes[FONT_COLOR_MAX][FONT_PALSIZE * 4] = {
 
 	// FONT_COLOR_TECH_DIFF
 	{TRANSPARENT, SRGB(0x082808), SRGB(0x5cbc00)},
+
+	// FONT_COLOR_SETUP_VALUE
+	{TRANSPARENT, SRGB(0x004100), SRGB(0x006900)},
+	{TRANSPARENT, SRGB(0x002c00), SRGB(0x008200)},
+
+	// FONT_COLOR_NAME_TITLE
+	{TRANSPARENT, SRGB(0x2c3c41), SRGB(0xdfdfdf)},
+	{TRANSPARENT, SRGB(0x4d4d49), SRGB(0xae9ea2)},
 };
 
 static size_t *loadFrameOffsets(SeekableReadStream &stream, unsigned count) {
