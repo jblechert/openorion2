@@ -29,6 +29,9 @@ void create_dir(const char *path);
 // Create a whole path
 void create_path(const char *path);
 
+// Rename a file, replace the target file if it exists
+void replace_file(const char *oldpath, const char *newpath);
+
 // Join two path segments using the appropriate directory separator
 // Returns newly allocated string
 char *concatPath(const char *basepath, const char *relpath);

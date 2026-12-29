@@ -41,6 +41,9 @@
 #define ASSET_MENU_QUIT 19
 
 #define GAMEMENU_ARCHIVE "game.lbx"
+#define ASSET_SAVE_CANCEL 13
+#define ASSET_SAVE_BACKGROUND 14
+#define ASSET_SAVE_SAVEBUTTON 15
 #define ASSET_LOAD_BACKGROUND 20
 #define ASSET_LOAD_LOADBUTTON 21
 #define ASSET_LOAD_CANCEL 22
@@ -318,17 +321,24 @@ void MainMenuView::clickQuit(int x, int y, int arg) {
 	gui_stack->clear();
 }
 
-LoadGameWindow::LoadGameWindow(GuiView *parent, int quickload) :
+LoadGameWindow::LoadGameWindow(GuiView *parent, int quickload,
+	GameState *savegame) :
 	GuiWindow(parent, WINDOW_MODAL), _quickload(quickload), _selected(-1),
-	_saveFiles(NULL) {
+	_saveFiles(NULL), _saveGame(savegame) {
 
 	ImageAsset tmp;
 	const uint8_t *pal;
 
-	tmp = gameAssets->getImage(MENU_ARCHIVE, ASSET_MENU_BACKGROUND);
+	if (_saveGame) {
+		tmp = gameAssets->getImage(GALAXY_ARCHIVE, ASSET_GALAXY_GUI);
+	} else {
+		tmp = gameAssets->getImage(MENU_ARCHIVE,
+			ASSET_MENU_BACKGROUND);
+	}
+
 	pal = tmp->palette();
-	_bg = gameAssets->getImage(GAMEMENU_ARCHIVE, ASSET_LOAD_BACKGROUND,
-		pal);
+	_bg = gameAssets->getImage(GAMEMENU_ARCHIVE, _saveGame ?
+		ASSET_SAVE_BACKGROUND : ASSET_LOAD_BACKGROUND, pal);
 	_singleIcon = gameAssets->getImage(GAMEMENU_ARCHIVE, ASSET_LOAD_SINGLE,
 		pal);
 	_hotseatIcon = gameAssets->getImage(GAMEMENU_ARCHIVE,
@@ -355,17 +365,26 @@ void LoadGameWindow::initWidgets(const uint8_t *pal) {
 	Widget *w;
 
 	// Load button
-	w = createWidget(37, 337, GAMEMENU_ARCHIVE, ASSET_LOAD_LOADBUTTON,
-		pal, 1);
-	w->setMouseUpCallback(MBUTTON_LEFT,
-		GuiMethod(*this, &LoadGameWindow::handleLoad));
+	w = createWidget(37, 337, 68, 22);
+
+	if (_saveGame) {
+		w->setClickSprite(MBUTTON_LEFT, GAMEMENU_ARCHIVE,
+			ASSET_SAVE_SAVEBUTTON, pal, 1);
+		w->setMouseUpCallback(MBUTTON_LEFT,
+			GuiMethod(*this, &LoadGameWindow::handleSave));
+	} else {
+		w->setClickSprite(MBUTTON_LEFT, GAMEMENU_ARCHIVE,
+			ASSET_LOAD_LOADBUTTON, pal, 1);
+		w->setMouseUpCallback(MBUTTON_LEFT,
+			GuiMethod(*this, &LoadGameWindow::handleLoad));
+	}
 
 	// Cancel button
 	w = createWidget(171, 338, 68, 22);
 	w->setMouseUpCallback(MBUTTON_LEFT,
 		GuiMethod<GuiWindow>(*this, &LoadGameWindow::close));
-	w->setClickSprite(MBUTTON_LEFT, GAMEMENU_ARCHIVE, ASSET_LOAD_CANCEL,
-		pal, 1);
+	w->setClickSprite(MBUTTON_LEFT, GAMEMENU_ARCHIVE, _saveGame ?
+		ASSET_SAVE_CANCEL : ASSET_LOAD_CANCEL, pal, 1);
 
 	// Savegame slots
 	for (int i = 0; i < SAVEGAME_SLOTS; i++) {
@@ -440,6 +459,11 @@ void LoadGameWindow::redraw(unsigned curtick) {
 }
 
 void LoadGameWindow::selectSlot(int x, int y, int slot) {
+	// The last slot is reserved for automatic saves
+	if (_saveGame && slot == SAVEGAME_SLOTS - 1) {
+		return;
+	}
+
 	_selected = slot;
 
 	if (_quickload) {
@@ -455,4 +479,58 @@ void LoadGameWindow::handleLoad(int x, int y, int arg) {
 	if (loadGame(_parent, _saveFiles, _selected)) {
 		_parent->exitView();
 	}
+}
+
+void LoadGameWindow::handleSave(int x, int y, int arg) {
+	ConfirmationWindow *w;
+
+	if (_selected < 0) {
+		return;
+	}
+
+	if (!_saveFiles[_selected].filename) {
+		writeSave(x, y, arg);
+		return;
+	}
+
+	w = new ConfirmationWindow(_parent, "Overwrite this saved game?");
+	w->setYesCallback(GuiMethod(*this, &LoadGameWindow::writeSave));
+}
+
+void LoadGameWindow::writeSave(int x, int y, int arg) {
+	int i;
+	char *path = NULL;
+	const char *name = "Saved game";
+	unsigned stardate = _saveGame->_gameConfig.stardate;
+	StringBuffer buf;
+
+	for (i = 0; i < _saveGame->_playerCount; i++) {
+		if (_saveGame->_players[i].objective == OBJECTIVE_HUMAN) {
+			name = _saveGame->_players[i].name;
+			break;
+		}
+	}
+
+	// FIXME: Let the player type savegame name
+	snprintf(_saveGame->_gameConfig.saveGameName, SAVE_GAME_NAME_SIZE,
+		"%s %u.%u", name, stardate / 10, stardate % 10);
+
+	try {
+		if (_saveFiles[_selected].filename) {
+			path = configPath(_saveFiles[_selected].filename);
+		} else {
+			buf.printf("SAVE%d.GAM", _selected + 1);
+			path = configPath(buf.c_str());
+		}
+
+		_saveGame->save(path);
+	} catch (std::exception &e) {
+		delete[] path;
+		fprintf(stderr, "Error saving game: %s\n", e.what());
+		new ErrorWindow(_parent, "Could not save the game");
+		return;
+	}
+
+	delete[] path;
+	close();
 }

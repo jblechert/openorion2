@@ -32,6 +32,14 @@ void create_dir(const char *path) {
 	}
 }
 
+void replace_file(const char *oldpath, const char *newpath) {
+	remove(newpath);
+
+	if (rename(oldpath, newpath)) {
+		throw std::runtime_error("Could not replace file");
+	}
+}
+
 char *concatPath(const char *basepath, const char *relpath) {
 	size_t i, baselen, pathlen;
 	char *ret;

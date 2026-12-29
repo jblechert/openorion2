@@ -172,6 +172,27 @@ public:
 	size_t size(void) const { return _pos; }
 };
 
+// Overwrites parts of existing data, skipped bytes keep their original value
+class MemoryPatchStream : public WriteStream {
+private:
+	unsigned char *_data;
+	size_t _size, _pos;
+
+	// Do not implement
+	MemoryPatchStream(const MemoryPatchStream &src);
+	const MemoryPatchStream &operator=(const MemoryPatchStream &src);
+public:
+	MemoryPatchStream(const void *data, size_t size);
+	~MemoryPatchStream(void);
+
+	size_t write(const void *buf, size_t size);
+	void seek(long offset, int whence);
+	long pos(void) const { return _pos; }
+	uint8_t peekUint8(void) const;
+	const void *dataPtr(void) const { return _data; }
+	size_t size(void) const { return _size; }
+};
+
 class BitStream {
 private:
 	ReadStream &_stream;

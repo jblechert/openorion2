@@ -795,6 +795,7 @@ struct GameConfig {
 	GameConfig(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 };
 
 struct Nebula {
@@ -804,6 +805,7 @@ struct Nebula {
 	Nebula(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	void validate(void) const;
 };
@@ -818,6 +820,7 @@ struct Galaxy {
 	Galaxy(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	void validate(void) const;
 };
@@ -832,6 +835,7 @@ struct Colonist {
 	Colonist(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 };
 
 struct Colony {
@@ -930,6 +934,7 @@ struct Colony {
 	Colony(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	void validate(void) const;
 };
@@ -959,6 +964,7 @@ struct Planet {
 	Planet(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	unsigned baseProduction(void) const;
 
@@ -988,6 +994,7 @@ struct Leader {
 	Leader(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	unsigned expLevel(void) const;
 	const char *rank(void) const;
@@ -1022,6 +1029,7 @@ struct ShipWeapon {
 	uint8_t ammo;
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	unsigned arcID(void) const;
 	const char *arcAbbr(void) const;
@@ -1044,6 +1052,7 @@ struct ShipDesign {
 	ShipDesign(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	int hasSpecial(unsigned id) const;
 	int hasWorkingSpecial(unsigned id, const uint8_t* specDamage) const;
@@ -1074,6 +1083,7 @@ struct SettlerInfo {
 	unsigned job;
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 };
 
 struct Player {
@@ -1145,6 +1155,7 @@ struct Player {
 	Player(void);
 
 	void load(SeekableReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	int gravityPenalty(unsigned gravity) const;
 
@@ -1252,6 +1263,7 @@ public:
 	~Star(void);
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	void addFleet(Fleet *f);
 	BilistNode<Fleet> *getOrbitingFleets(void);
@@ -1288,6 +1300,7 @@ struct Ship {
 	bool operator>=(const Ship &other) const;
 
 	void load(ReadStream &stream);
+	void save(MemoryPatchStream &stream) const;
 
 	// _starSystemCount is the special ID of Antaran homeworld
 	unsigned getStarID(void) const;
@@ -1313,6 +1326,8 @@ struct Ship {
 class GameState {
 private:
 	BilistNode<Fleet> _firstMovingFleet, _lastMovingFleet;
+	uint8_t *_rawData;
+	size_t _rawSize;
 
 	// Do NOT implement
 	GameState(const GameState &other);
@@ -1346,6 +1361,8 @@ public:
 
 	void load(SeekableReadStream &stream);
 	void load(const char *filename);
+	void save(WriteStream &output) const;
+	void save(const char *filename) const;
 	void validate(void) const;
 	void dump(void) const;
 

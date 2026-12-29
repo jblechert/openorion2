@@ -22,6 +22,7 @@
 #include "lang.h"
 #include "lbx.h"
 #include "tech.h"
+#include "system.h"
 #include "gamestate.h"
 
 #define COLONY_COUNT_OFFSET 0x25b
@@ -219,6 +220,27 @@ void GameConfig::load(ReadStream &stream) {
 	shipInitiative = stream.readUint8();
 }
 
+void GameConfig::save(MemoryPatchStream &stream) const {
+	stream.writeUint32LE(version);
+
+	stream.write(saveGameName, SAVE_GAME_NAME_SIZE);
+	stream.writeUint32LE(stardate);
+	stream.writeUint8(multiplayer);
+	stream.writeUint8(endOfTurnSummary);
+	stream.writeUint8(endOfTurnWait);
+	stream.writeUint8(randomEvents);
+	stream.writeUint8(enemyMoves);
+	stream.writeUint8(expandingHelp);
+	stream.writeUint8(autoSelectShips);
+	stream.writeUint8(animations);
+	stream.writeUint8(autoSelectColony);
+	stream.writeUint8(showRelocationLines);
+	stream.writeUint8(showGNNReport);
+	stream.writeUint8(autoDeleteTradeGoodHousing);
+	stream.writeUint8(showOnlySeriousTurnSummary);
+	stream.writeUint8(shipInitiative);
+}
+
 Nebula::Nebula(void) : x(0), y(0), type(0) {
 
 }
@@ -227,6 +249,12 @@ void Nebula::load(ReadStream &stream) {
 	x = stream.readUint16LE();
 	y = stream.readUint16LE();
 	type = stream.readUint8();
+}
+
+void Nebula::save(MemoryPatchStream &stream) const {
+	stream.writeUint16LE(x);
+	stream.writeUint16LE(y);
+	stream.writeUint8(type);
 }
 
 void Nebula::validate(void) const {
@@ -251,6 +279,20 @@ void Galaxy::load(ReadStream &stream) {
 	}
 
 	nebulaCount = stream.readUint8();
+}
+
+void Galaxy::save(MemoryPatchStream &stream) const {
+	stream.writeUint8(sizeFactor);
+	stream.seek(4, SEEK_CUR); // Skip unknown data
+	stream.writeUint16LE(width);
+	stream.writeUint16LE(height);
+	stream.seek(2, SEEK_CUR); // Skip unknown data
+
+	for (int i = 0; i < MAX_NEBULAS; i++) {
+		nebulas[i].save(stream);
+	}
+
+	stream.writeUint8(nebulaCount);
 }
 
 void Galaxy::validate(void) const {
@@ -293,6 +335,15 @@ void Colonist::load(ReadStream &stream) {
 	loyalty = (raw_data >> 4) & 0x7;
 	job = (raw_data >> 7) & 0x3;
 	flags = raw_data >> 9;
+}
+
+void Colonist::save(MemoryPatchStream &stream) const {
+	uint32_t raw_data = race & 0xf;
+
+	raw_data |= uint32_t(loyalty & 0x7) << 4;
+	raw_data |= uint32_t(job & 0x3) << 7;
+	raw_data |= uint32_t(flags) << 9;
+	stream.writeUint32LE(raw_data);
 }
 
 Colony::Colony(void) {
@@ -459,6 +510,96 @@ void Colony::load(ReadStream &stream) {
 	status = stream.readUint16LE();
 }
 
+void Colony::save(MemoryPatchStream &stream) const {
+	size_t i;
+
+	stream.writeUint8(owner);
+	stream.writeSint8(unknown1);
+	stream.writeSint16LE(planet);
+	stream.writeSint16LE(unknown2);
+	stream.writeUint8(is_outpost);
+	stream.writeSint8(morale);
+	stream.writeUint16LE(pollution);
+	stream.writeUint8(population);
+	stream.writeUint8(colony_type);
+
+	for (i = 0; i < MAX_POPULATION; i++) {
+		colonists[i].save(stream);
+	}
+
+	for (i = 0; i < MAX_RACES; i++) {
+		stream.writeUint16LE(race_population[i]);
+	}
+
+	for (i = 0; i < MAX_RACES; i++) {
+		stream.writeSint16LE(pop_growth[i]);
+	}
+
+	stream.writeUint8(age);
+	stream.writeUint8(food_per_farmer);
+	stream.writeUint8(industry_per_worker);
+	stream.writeUint8(research_per_scientist);
+	stream.writeSint8(max_farms);
+	stream.writeUint8(max_population);
+	stream.writeUint8(climate);
+	stream.writeUint16LE(ground_strength);
+	stream.writeUint16LE(space_strength);
+	stream.writeUint16LE(total_food);
+	stream.writeUint16LE(net_industry);
+	stream.writeUint16LE(total_research);
+	stream.writeUint16LE(total_revenue);
+	stream.writeUint8(food_consumption);
+	stream.writeUint8(industry_consumption);
+	stream.writeUint8(research_consumption);
+	stream.writeUint8(upkeep);
+	stream.writeSint16LE(food_imported);
+	stream.writeUint16LE(industry_consumed);
+	stream.writeSint16LE(research_imported);
+	stream.writeSint16LE(budget_deficit);
+	stream.writeUint8(recycled_industry);
+	stream.writeUint8(food_consumption_citizens);
+	stream.writeUint8(food_consumption_aliens);
+	stream.writeUint8(food_consumption_prisoners);
+	stream.writeUint8(food_consumption_natives);
+	stream.writeUint8(industry_consumption_citizens);
+	stream.writeUint8(industry_consumption_androids);
+	stream.writeUint8(industry_consumption_aliens);
+	stream.writeUint8(industry_consumption_prisoners);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(food_consumption_races[i]);
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(industry_consumption_races[i]);
+	}
+
+	stream.writeUint8(replicated_food);
+
+	for (i = 0; i < MAX_BUILD_QUEUE; i++) {
+		stream.writeSint16LE(build_queue[i]);
+	}
+
+	stream.writeSint16LE(finished_production);
+	stream.writeUint16LE(build_progress);
+	stream.writeUint16LE(tax_revenue);
+	stream.writeUint8(autobuild);
+	stream.writeUint16LE(unknown3);
+	stream.writeUint16LE(bought_progress);
+	stream.writeUint8(assimilation_progress);
+	stream.writeUint8(prisoner_policy);
+	stream.writeUint16LE(soldiers);
+	stream.writeUint16LE(tanks);
+	stream.writeUint8(tank_progress);
+	stream.writeUint8(soldier_progress);
+
+	for (i = 0; i < MAX_BUILDINGS; i++) {
+		stream.writeUint8(buildings[i]);
+	}
+
+	stream.writeUint16LE(status);
+}
+
 void Colony::validate(void) const {
 	unsigned i;
 
@@ -513,6 +654,25 @@ void Planet::load(ReadStream &stream) {
 	max_pop = stream.readUint8();
 	special = stream.readUint8();
 	flags = stream.readUint8();
+}
+
+void Planet::save(MemoryPatchStream &stream) const {
+	stream.writeSint16LE(colony);
+	stream.writeUint8(star);
+	stream.writeUint8(orbit);
+	stream.writeUint8(type);
+	stream.writeUint8(size);
+	stream.writeUint8(gravity);
+	stream.writeUint8(unknown1);
+	stream.writeUint8(climate);
+	stream.writeUint8(bg);
+	stream.writeUint8(minerals);
+	stream.writeUint8(foodbase);
+	stream.writeUint8(terraforms);
+	stream.writeUint8(unknown2);
+	stream.writeUint8(max_pop);
+	stream.writeUint8(special);
+	stream.writeUint8(flags);
 }
 
 unsigned Planet::baseProduction(void) const {
@@ -602,6 +762,30 @@ void Leader::load(ReadStream &stream) {
 	displayLevelUp = stream.readUint8();
 	status = stream.readSint8();
 	playerIndex = stream.readSint8();
+}
+
+void Leader::save(MemoryPatchStream &stream) const {
+	int i;
+
+	stream.write(name, LEADER_NAME_SIZE);
+	stream.write(title, LEADER_TITLE_SIZE);
+	stream.writeUint8(type);
+	stream.writeUint16LE(experience);
+	stream.writeUint32LE(commonSkills);
+	stream.writeUint32LE(specialSkills);
+
+	for (i = 0; i < MAX_LEADER_TECH_SKILLS; i++) {
+		stream.writeUint8(techs[i]);
+	}
+
+	stream.writeUint8(picture);
+	stream.writeUint16LE(skillValue);
+	stream.writeUint8(level);
+	stream.writeSint16LE(location);
+	stream.writeUint8(eta);
+	stream.writeUint8(displayLevelUp);
+	stream.writeSint8(status);
+	stream.writeSint8(playerIndex);
 }
 
 unsigned Leader::expLevel(void) const {
@@ -756,6 +940,15 @@ void ShipWeapon::load(ReadStream &stream) {
 	ammo = stream.readUint8();
 }
 
+void ShipWeapon::save(MemoryPatchStream &stream) const {
+	stream.writeSint16LE(type);
+	stream.writeUint8(maxCount);
+	stream.writeUint8(workingCount);
+	stream.writeUint8(arc);
+	stream.writeUint16LE(mods);
+	stream.writeUint8(ammo);
+}
+
 unsigned ShipWeapon::arcID(void) const {
 	unsigned i;
 
@@ -822,6 +1015,30 @@ void ShipDesign::load(ReadStream &stream) {
 	cost = stream.readUint16LE();
 	baseCombatSpeed = stream.readUint8();
 	buildDate = stream.readUint16LE();
+}
+
+void ShipDesign::save(MemoryPatchStream &stream) const {
+	int i;
+
+	stream.write(name, SHIP_NAME_SIZE);
+	stream.writeUint8(size);
+	stream.writeUint8(type);
+	stream.writeUint8(shield);
+	stream.writeUint8(drive);
+	stream.writeUint8(speed);
+	stream.writeUint8(computer);
+	stream.writeUint8(armor);
+	stream.write(specials, (MAX_SHIP_SPECIALS + 7) / 8);
+
+	for (i = 0; i < MAX_SHIP_WEAPONS; i++) {
+		weapons[i].save(stream);
+	}
+
+	stream.writeUint8(picture);
+	stream.writeUint8(builder);
+	stream.writeUint16LE(cost);
+	stream.writeUint8(baseCombatSpeed);
+	stream.writeUint16LE(buildDate);
 }
 
 int ShipDesign::hasSpecial(unsigned id) const {
@@ -1001,6 +1218,14 @@ void SettlerInfo::load(ReadStream &stream) {
 	eta = data.readBitsLE(4);
 	job = data.readBitsLE(2);
 	//data.readBitsLE(6);
+}
+
+void SettlerInfo::save(MemoryPatchStream &stream) const {
+	stream.writeUint8(sourceColony);
+	stream.writeUint8(destinationPlanet);
+	stream.writeUint8((player & 0xf) | ((eta & 0xf) << 4));
+	// Upper 6 bits are unknown
+	stream.writeUint8((stream.peekUint8() & 0xfc) | (job & 0x3));
 }
 
 Player::Player(void) {
@@ -1205,6 +1430,148 @@ void Player::load(SeekableReadStream &stream) {
 	stream.seek(21, SEEK_CUR);
 
 	galaxyCharted = stream.readUint8();
+
+	stream.seek(51, SEEK_CUR);
+}
+
+void Player::save(MemoryPatchStream &stream) const {
+	int i;
+
+	stream.seek(1, SEEK_CUR);	// FIXME: unknown data
+	stream.write(name, PLAYER_NAME_SIZE);
+	stream.write(race, PLAYER_RACE_SIZE);
+	stream.writeUint8(eliminated);
+	stream.writeUint8(picture);
+	stream.writeUint8(color);
+	// 100 = Human player
+	stream.writeUint8(personality);
+	stream.writeUint8(objective);
+
+	stream.writeUint16LE(homePlayerId);
+	stream.writeUint16LE(networkPlayerId);
+	stream.writeUint8(playerDoneFlags);
+	stream.seek(2, SEEK_CUR); // Dead field
+	stream.writeUint8(researchBreakthrough);
+	stream.writeUint8(taxRate);
+	stream.writeSint32LE(BC);
+	stream.writeUint16LE(totalFreighters);
+	stream.writeSint16LE(surplusFreighters);
+	stream.writeUint16LE(commandPoints);
+	stream.writeSint16LE(usedCommandPoints);
+	stream.writeUint16LE(foodFreighted);
+	stream.writeUint16LE(settlersFreighted);
+
+	for (i = 0; i < MAX_SETTLERS; i++) {
+		settlers[i].save(stream);
+	}
+
+	stream.writeUint16LE(totalPop);
+	stream.writeUint16LE(foodProduced);
+	stream.writeUint16LE(industryProduced);
+	stream.writeUint16LE(researchProduced);
+	stream.writeUint16LE(bcProduced);
+
+	stream.writeSint16LE(surplusFood);
+	stream.writeSint16LE(surplusBC);
+
+	stream.writeSint32LE(totalMaintenance);
+	stream.writeUint16LE(buildingMaintenance);
+	stream.writeUint16LE(freighterMaintenance);
+	stream.writeUint16LE(shipMaintenance);
+	stream.writeUint16LE(spyMaintenance);
+	stream.writeUint16LE(tributeCost);
+	stream.writeUint16LE(officerMaintenance);
+
+	for (i = 0; i < MAX_RESEARCH_TOPICS; i++) {
+		stream.writeUint8(researchTopics[i]);
+	}
+
+	for (i = 0; i < MAX_TECHNOLOGIES; i++) {
+		stream.writeUint8(techs[i]);
+	}
+
+	stream.writeUint32LE(researchProgress);
+
+	stream.seek(45, SEEK_CUR);
+
+	for (i = 0; i < MAX_RESEARCH_AREAS; i++) {
+		stream.writeUint8(hyperTechLevels[i]);
+	}
+
+	stream.seek(253, SEEK_CUR);
+
+	stream.writeUint8(researchTopic);
+	stream.writeUint8(researchItem);
+
+	stream.seek(1, SEEK_CUR);	// FIXME: Unknown data
+	stream.seek(1, SEEK_CUR);	// FIXME: Unknown data
+	stream.seek(1, SEEK_CUR);	// FIXME: Unknown data
+
+	for (i = 0; i < MAX_PLAYER_BLUEPRINTS; i++) {
+		blueprints[i].save(stream);
+	}
+
+	selectedBlueprint.save(stream);
+
+	stream.seek(12, SEEK_CUR);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(playerContacts[i]);
+	}
+
+	stream.seek(139, SEEK_CUR);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeSint8(playerRelations[i]);
+	}
+
+	stream.seek(8, SEEK_CUR);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(foreignPolicies[i]);
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(tradeTreaties[i]);
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(researchTreaties[i]);
+	}
+
+	stream.seek(608, SEEK_CUR);
+
+	for (i = 0; i < TRAITS_COUNT; i++) {
+		stream.writeSint8(traits[i]);
+	}
+
+	stream.seek(33, SEEK_CUR);
+
+	for (i = 0; i < MAX_HISTORY_LENGTH; i++) {
+		stream.writeUint8(fleetHistory[i]);
+	}
+
+	for (i = 0; i < MAX_HISTORY_LENGTH; i++) {
+		stream.writeUint8(techHistory[i]);
+	}
+
+	for (i = 0; i < MAX_HISTORY_LENGTH; i++) {
+		stream.writeUint8(populationHistory[i]);
+	}
+
+	for (i = 0; i < MAX_HISTORY_LENGTH; i++) {
+		stream.writeUint8(buildingHistory[i]);
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(spies[i]);
+	}
+
+	stream.writeUint8(infoPanel);
+
+	stream.seek(21, SEEK_CUR);
+
+	stream.writeUint8(galaxyCharted);
 
 	stream.seek(51, SEEK_CUR);
 }
@@ -1485,6 +1852,73 @@ void Star::load(ReadStream &stream) {
 	artifactsGaveApp = stream.readUint8();
 }
 
+void Star::save(MemoryPatchStream &stream) const {
+	int i;
+
+	stream.write(name, STARS_NAME_SIZE);
+	stream.writeUint16LE(x);
+	stream.writeUint16LE(y);
+	stream.writeUint8(size);
+	stream.writeSint8(owner);
+	stream.writeUint8(pictureType);
+	stream.writeUint8(spectralClass);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(lastPlanetSelected[i]);
+	}
+
+	for (i = 0; i < (MAX_STARS + 7)/8; i++) {
+		stream.writeUint8(blackHoleBlocks[i]);
+	}
+
+	stream.writeUint8(special);
+	stream.writeSint8(wormhole);
+	stream.writeUint8(blockaded);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(blockadedBy[i]);
+	}
+
+	stream.writeUint8(visited);
+	stream.writeUint8(justVisited);
+	stream.writeUint8(ignoreColonyShips);
+	stream.writeUint8(ignoreCombatShips);
+	stream.writeSint8(colonizePlayer);
+	stream.writeUint8(hasColony);
+	stream.writeUint8(hasWarpFieldInterdictor);
+	stream.writeUint8(nextWFIInList);
+	stream.writeUint8(hasTachyon);
+	stream.writeUint8(hasSubspace);
+	stream.writeUint8(hasStargate);
+	stream.writeUint8(hasJumpgate);
+	stream.writeUint8(hasArtemisNet);
+	stream.writeUint8(hasDimensionalPortal);
+	stream.writeUint8(isStagepoint);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeSint8(officerIndex[i]);
+	}
+
+	for (i = 0; i < MAX_ORBITS; i++) {
+		stream.writeSint16LE(planetIndex[i]);
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint16LE(relocateShipTo[i]);
+	}
+
+	stream.seek(1, SEEK_CUR);
+	stream.seek(1, SEEK_CUR);
+	stream.seek(1, SEEK_CUR);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		stream.writeUint8(surrenderTo[i]);
+	}
+
+	stream.writeUint8(inNebula);
+	stream.writeUint8(artifactsGaveApp);
+}
+
 void Star::addFleet(Fleet *f) {
 	unsigned status = f->getStatus();
 
@@ -1631,6 +2065,29 @@ void Ship::load(ReadStream &stream) {
 	justBuilt = stream.readUint8();
 }
 
+void Ship::save(MemoryPatchStream &stream) const {
+	design.save(stream);
+	stream.writeUint8(owner);
+	stream.writeUint8(status);
+	stream.writeSint16LE(star);
+	stream.writeUint16LE(x);
+	stream.writeUint16LE(y);
+	stream.writeUint8(groupHasNavigator);
+	stream.writeUint8(warpSpeed);
+	stream.writeUint8(eta);
+	stream.writeUint8(shieldDamage);
+	stream.writeUint8(driveDamage);
+	stream.writeUint8(computerDamage);
+	stream.writeUint8(crewLevel);
+	stream.writeUint16LE(crewExp);
+	stream.writeSint16LE(officer);
+	stream.write(damagedSpecials, (MAX_SHIP_SPECIALS + 7) / 8);
+	stream.writeUint16LE(armorDamage);
+	stream.writeUint16LE(structureDamage);
+	stream.writeUint8(mission);
+	stream.writeUint8(justBuilt);
+}
+
 unsigned Ship::getStarID(void) const {
 	return star - (status <= ShipState::LeavingOrbit ? 500 * status : 0);
 }
@@ -1726,12 +2183,14 @@ void Ship::validate(void) const {
 	}
 }
 
-GameState::GameState(void) {
+GameState::GameState(void) : _rawData(NULL), _rawSize(0) {
 	_firstMovingFleet.insert_before(&_lastMovingFleet);
 }
 
 GameState::~GameState(void) {
 	BilistNode<Fleet> *next, *ptr = _firstMovingFleet.next();
+
+	delete[] _rawData;
 
 	// prevent array scans in removeFleet() called by fleet destructor
 	_firstMovingFleet.unlink();
@@ -1843,6 +2302,32 @@ void GameState::removeFleet(Fleet *flt) {
 
 void GameState::load(SeekableReadStream &stream) {
 	int i;
+	long size = stream.size();
+	uint8_t *data;
+
+	if (size <= 0) {
+		throw std::runtime_error("Savegame file is empty");
+	}
+
+	// Keep the original data because meaning of some fields is unknown
+	data = new uint8_t[size];
+
+	try {
+		stream.seek(0, SEEK_SET);
+
+		if (stream.read(data, size) != (size_t)size) {
+			throw std::runtime_error("Cannot read savegame file");
+		}
+
+		stream.seek(0, SEEK_SET);
+	} catch (...) {
+		delete[] data;
+		throw;
+	}
+
+	delete[] _rawData;
+	_rawData = data;
+	_rawSize = size;
 
 	// FIXME: get rid of seeks
 	_gameConfig.load(stream);
@@ -1885,6 +2370,88 @@ void GameState::load(SeekableReadStream &stream) {
 
 	validate();
 	createFleets();
+}
+
+void GameState::save(WriteStream &output) const {
+	int i;
+
+	if (!_rawData) {
+		throw std::runtime_error("No savegame template available");
+	}
+
+	MemoryPatchStream stream(_rawData, _rawSize);
+
+	_gameConfig.save(stream);
+	stream.seek(0x31be4, SEEK_SET);
+	_galaxy.save(stream);
+	stream.seek(COLONY_COUNT_OFFSET, SEEK_SET);
+	stream.writeUint16LE(_colonyCount);
+
+	for (i = 0; i < MAX_COLONIES; i++) {
+		_colonies[i].save(stream);
+	}
+
+	stream.writeUint16LE(_planetCount);
+
+	for (i = 0; i < MAX_PLANETS; i++) {
+		_planets[i].save(stream);
+	}
+
+	stream.writeUint16LE(_starSystemCount);
+
+	for (i = 0; i < MAX_STARS; i++) {
+		_starSystems[i].save(stream);
+	}
+
+	for (i = 0; i < LEADER_COUNT; i++) {
+		_leaders[i].save(stream);
+	}
+
+	stream.writeUint16LE(_playerCount);
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		_players[i].save(stream);
+	}
+
+	stream.writeUint16LE(_shipCount);
+
+	for (i = 0; i < MAX_SHIPS; i++) {
+		_ships[i].save(stream);
+	}
+
+	if (output.write(stream.dataPtr(), stream.size()) != stream.size()) {
+		throw std::runtime_error("Cannot write savegame file");
+	}
+}
+
+void GameState::save(const char *filename) const {
+	StringBuffer tmpname;
+	File fw;
+
+	// Never leave a damaged file behind if writing fails
+	tmpname.printf("%s.tmp", filename);
+
+	if (!fw.open(tmpname.c_str(), File::WRITE | File::TRUNCATE)) {
+		throw std::runtime_error("Cannot create savegame file");
+	}
+
+	try {
+		save(fw);
+		fw.close();
+
+		// Buffered write errors become visible only after closing
+		if (!fw.open(tmpname.c_str()) || fw.size() != (long)_rawSize) {
+			throw std::runtime_error("Cannot write savegame file");
+		}
+
+		fw.close();
+	} catch (...) {
+		fw.close();
+		remove(tmpname.c_str());
+		throw;
+	}
+
+	replace_file(tmpname.c_str(), filename);
 }
 
 void GameState::load(const char *filename) {

@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cfloat>
 #include <cassert>
+#include <stdexcept>
 
 #include "stream.h"
 
@@ -665,6 +666,51 @@ size_t MemoryWriteStream::write(const void *buf, size_t size) {
 	memcpy(_data + _pos, buf, size);
 	_pos += size;
 	return size;
+}
+
+MemoryPatchStream::MemoryPatchStream(const void *data, size_t size) :
+	_data(NULL), _size(size), _pos(0) {
+
+	_data = new unsigned char[size];
+	memcpy(_data, data, size);
+}
+
+MemoryPatchStream::~MemoryPatchStream(void) {
+	delete[] _data;
+}
+
+size_t MemoryPatchStream::write(const void *buf, size_t size) {
+	if (size > _size - _pos) {
+		throw std::out_of_range("Write past the end of patched data");
+	}
+
+	memcpy(_data + _pos, buf, size);
+	_pos += size;
+	return size;
+}
+
+void MemoryPatchStream::seek(long offset, int whence) {
+	long base = 0;
+
+	if (whence == SEEK_CUR) {
+		base = _pos;
+	} else if (whence == SEEK_END) {
+		base = _size;
+	}
+
+	if (base + offset < 0 || base + offset > (long)_size) {
+		throw std::out_of_range("Seek outside of patched data");
+	}
+
+	_pos = base + offset;
+}
+
+uint8_t MemoryPatchStream::peekUint8(void) const {
+	if (_pos >= _size) {
+		throw std::out_of_range("Read past the end of patched data");
+	}
+
+	return _data[_pos];
 }
 
 BitStream::BitStream(ReadStream &stream) : _stream(stream), _lastByte(0),

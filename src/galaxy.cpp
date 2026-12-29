@@ -3131,7 +3131,9 @@ void MainMenuWindow::clickNew(int x, int y, int arg) {
 	w->setYesCallback(GuiMethod(*this, &MainMenuWindow::newGame));
 }
 
-void MainMenuWindow::clickSave(int x, int y, int arg) STUB(_parent)
+void MainMenuWindow::clickSave(int x, int y, int arg) {
+	new LoadGameWindow(_parent, 0, _game);
+}
 
 void MainMenuWindow::clickLoad(int x, int y, int arg) {
 	new LoadGameWindow(_parent, 0);

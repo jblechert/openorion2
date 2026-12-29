@@ -62,6 +62,7 @@ private:
 	ImageAsset _bg, _singleIcon, _hotseatIcon, _networkIcon, _modemIcon;
 	int _quickload, _selected;
 	SaveGameInfo *_saveFiles;
+	GameState *_saveGame;	// not NULL = save instead of loading
 
 	void initWidgets(const uint8_t *palette);
 
@@ -69,13 +70,18 @@ protected:
 	void drawSlot(unsigned slot, Font *fnt, Font *smallfnt);
 
 public:
-	LoadGameWindow(GuiView *parent, int quickload);
+	// If savegame is not NULL, the window will write it to selected slot.
+	// LoadGameWindow does not take ownership of the gamestate.
+	LoadGameWindow(GuiView *parent, int quickload,
+		GameState *savegame = NULL);
 	~LoadGameWindow(void);
 
 	void redraw(unsigned curtick);
 
 	void selectSlot(int x, int y, int slot);
 	void handleLoad(int x = 0, int y = 0, int arg = 0);
+	void handleSave(int x = 0, int y = 0, int arg = 0);
+	void writeSave(int x, int y, int arg);
 };
 
 #endif

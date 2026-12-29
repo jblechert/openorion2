@@ -17,6 +17,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <cstdio>
 #include <cstring>
 #include <cerrno>
 #include <sys/types.h>
@@ -30,6 +31,12 @@
 void create_dir(const char *path) {
 	if (mkdir(path, 0755)) {
 		throw std::runtime_error("Could not create directory");
+	}
+}
+
+void replace_file(const char *oldpath, const char *newpath) {
+	if (rename(oldpath, newpath)) {
+		throw std::runtime_error("Could not replace file");
 	}
 }
 
